@@ -121,7 +121,8 @@ handshake (`WebSocketHandshake`). On .NET, `ClientWebSocket` sends the handshake
 own that follows redirects and discards the response of a refused handshake, with no option for either, so
 the library gives it a handler that does neither. .NET Standard 2.1 has no way to do that; Unity's
 `ClientWebSocket` performs the handshake itself, does not follow redirects, and reports a refused handshake
-without its status.
+without its status. A .NET runtime older than 8 runs the .NET Standard build and keeps the behavior of its
+own `ClientWebSocket`.
 
 ## Server architecture
 
