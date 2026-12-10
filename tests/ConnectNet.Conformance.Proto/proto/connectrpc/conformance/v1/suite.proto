@@ -89,6 +89,10 @@ message TestSuite {
   // size of received messages. When true, mode should be set to indicate
   // whether it is the client or the server that must support the limit.
   bool relies_on_message_receive_limit = 12;
+  // If true, the cases in this suite rely on WebSocket streaming for the
+  // Connect protocol and will only be run over WebSocket. (Should only be
+  // true if the only relevant protocol is Connect.)
+  bool relies_on_websocket = 13;
 }
 
 message TestCase {
@@ -149,4 +153,13 @@ message TestCase {
   // expected_response. As long as the actual error's code matches any of these, the
   // error is considered conformant, and the test case can pass.
   repeated Code other_allowed_error_codes = 4;
+
+  // When expected_response indicates that an error with a message is expected, in
+  // some cases, the actual error message returned may be flexible. In that case,
+  // this field provides other acceptable error messages, in addition to the one
+  // indicated in the expected_response. As long as the actual error's message
+  // equals any of these, the error is considered conformant, and the test case
+  // can pass. This field may only be used when expected_response has an error
+  // with a message.
+  repeated string other_allowed_error_messages = 5;
 }

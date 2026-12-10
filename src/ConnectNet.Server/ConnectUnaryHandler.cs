@@ -49,13 +49,18 @@ internal static class ConnectUnaryHandler
         // Resolve compressor registry from DI (optional)
         var compressorRegistry = httpContext.RequestServices.GetService<ConnectCompressorRegistry>();
 
-        // Parse Connect-Timeout-Ms header (clamped to a safe upper bound)
+        // Connect-Timeout-Ms: a malformed or zero value refuses the call before the handler runs
         var ct = httpContext.RequestAborted;
         var receiveLimit = serverOptions?.EffectiveReceiveLimit ?? Envelope.DefaultMaxMessageBytes;
-        var timeoutCts = ConnectServerProtocol.StartTimeout(httpContext, serverOptions, ref ct);
+        if (!ConnectServerProtocol.TryReadTimeout(request.Headers["Connect-Timeout-Ms"], out var timeoutMs, out var timeoutError))
+        {
+            await WriteUnaryErrorAsync(httpContext, new ConnectContext(), timeoutError!);
+            return;
+        }
+        var timeoutCts = ConnectServerProtocol.StartTimeout(timeoutMs, serverOptions, ref ct);
 
         // Create context with request headers
-        var context = ConnectServerProtocol.CreateContext(request, ct);
+        var context = ConnectServerProtocol.CreateContext(request, timeoutMs, ct);
 
         ArrayPoolBufferWriter? rawWriter = null;
         ArrayPoolBufferWriter? decompressedWriter = null;
@@ -290,14 +295,19 @@ internal static class ConnectUnaryHandler
         // Resolve compressor registry from DI (optional)
         var compressorRegistry = httpContext.RequestServices.GetService<ConnectCompressorRegistry>();
 
-        // Parse Connect-Timeout-Ms header (clamped to a safe upper bound)
+        // Connect-Timeout-Ms: a malformed or zero value refuses the call before the handler runs
         var ct = httpContext.RequestAborted;
         var serverOptions = httpContext.RequestServices.GetService<ConnectServerOptions>();
         var receiveLimit = serverOptions?.EffectiveReceiveLimit ?? Envelope.DefaultMaxMessageBytes;
-        var timeoutCts = ConnectServerProtocol.StartTimeout(httpContext, serverOptions, ref ct);
+        if (!ConnectServerProtocol.TryReadTimeout(request.Headers["Connect-Timeout-Ms"], out var timeoutMs, out var timeoutError))
+        {
+            await WriteUnaryErrorAsync(httpContext, new ConnectContext(), timeoutError!);
+            return;
+        }
+        var timeoutCts = ConnectServerProtocol.StartTimeout(timeoutMs, serverOptions, ref ct);
 
         // Create context with request headers
-        var getContext = ConnectServerProtocol.CreateContext(request, ct);
+        var getContext = ConnectServerProtocol.CreateContext(request, timeoutMs, ct);
 
         try
         {

@@ -22,6 +22,12 @@ public class ConnectContext
         => _responseTrailers ?? LazyInitializer.EnsureInitialized(ref _responseTrailers, NewHeaders)!;
     public CancellationToken CancellationToken { get; }
 
+    /// <summary>
+    /// The timeout the client set for the RPC, or null when it set none. On a server,
+    /// <see cref="CancellationToken"/> is canceled when it expires.
+    /// </summary>
+    public TimeSpan? Timeout { get; internal set; }
+
     internal Dictionary<string, string> ResponseHeadersOrEmpty => _responseHeaders ?? Empty;
     internal Dictionary<string, string> ResponseTrailersOrEmpty => _responseTrailers ?? Empty;
 

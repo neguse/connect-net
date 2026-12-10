@@ -34,9 +34,9 @@ because Go's protobuf library is best suited to driving the plugin API.
 
 | Project | Contents |
 |---|---|
-| `src/ConnectNet` | Protocol core: `ICodec` (`ProtobufCodec` / `JsonCodec`), `ICompressor` (gzip / deflate), envelope framing (`Envelope` / `EnvelopeFrame`), error types (`ConnectException` / `ConnectCode`), interceptor abstractions, buffer pooling (`Pooling/`) |
+| `src/ConnectNet` | Protocol core: `ICodec` (`ProtobufCodec` / `JsonCodec`), `ICompressor` (gzip / deflate), envelope framing (`Envelope` / `EnvelopeFrame`), WebSocket message framing (`ConnectWebSocket`), error types (`ConnectException` / `ConnectCode`), interceptor abstractions, buffer pooling (`Pooling/`) |
 | `src/ConnectNet.Client` | `ConnectChannel` (HTTP handling for all RPC kinds), `CallOptions`, `ClientStreamCall` / `BidiStreamCall`, `UnityWebRequestHandler` for Unity WebGL |
-| `src/ConnectNet.Server` | ASP.NET Core integration: service registration and routing, per-RPC-kind handlers, health checks, server reflection |
+| `src/ConnectNet.Server` | ASP.NET Core integration: service registration and routing, per-RPC-kind handlers, the WebSocket handshake and call, health checks, server reflection |
 | `src/ConnectNet.Validation` | protovalidate implementation (see [validation-design.md](validation-design.md)) |
 | `tools/protoc-gen-connect-csharp` | Service stub code generation plugin (Go) |
 
@@ -71,6 +71,24 @@ Follows the [Connect protocol specification](https://connectrpc.com/docs/protoco
   Flags: 0x01 = compressed, 0x02 = EndStream (JSON carrying trailers / error)
 - Content-Type is `application/{codec}` for unary and `application/connect+{codec}` for streaming
 
+### WebSocket streaming
+
+Client streaming and bidi streaming can also travel over a WebSocket, for clients that cannot stream a
+request body. The handshake is an HTTP/1.1 upgrade of the procedure's own path, and the subprotocol
+`connectrpc.1+{codec}` selects the codec. One connection carries one RPC.
+
+- Each WebSocket message is a one-byte marker followed by its payload, which replaces the envelope:
+  `M` metadata (a JSON array of `[key, value, ...]` arrays), `B` one message, `C` the end of the
+  client's messages, `S` the end of the stream (the same JSON as the EndStream envelope)
+- `M`, `C` and `S` are text frames; `B` is a text frame for JSON and a binary frame otherwise
+- Each side sends `M` first. Request headers and the timeout cannot be handshake headers, because a
+  browser cannot set those: the headers go in the client's `M`, the timeout in the
+  `connect-timeout-ms` query parameter
+- There is no message-level compression
+
+`ConnectWebSocket` in `src/ConnectNet` holds what both sides share: markers, frame-type rules, and the
+metadata encoding with its validation.
+
 ## Client architecture
 
 `ConnectChannel.ForAddress(uri, options)` is the single entry point. `ConnectChannelOptions` accepts an
@@ -87,6 +105,25 @@ it as `IAsyncEnumerable<T>` (server streaming) or `ClientStreamCall` / `BidiStre
 Deadlines are not only propagated to the server via `Connect-Timeout-Ms` but also enforced locally on the
 client; expiry is classified as `ConnectCode.DeadlineExceeded` even when racing a caller-side cancel.
 
+`ClientStreamCall` and `BidiStreamCall` are abstract: the channel returns the HTTP implementation
+(`HttpClientStreamCall` / `HttpBidiStreamCall`) or, with `ConnectChannelOptions.WebSocket.Enabled`, the
+WebSocket one. Both WebSocket calls are thin faces of `WebSocketCall`, which is one RPC on one
+`ClientWebSocket`. A single task connects, sends the request headers in `M`, and then owns every read of
+the connection, handing response messages to the caller through `ResponseQueue`, which holds one message
+until it is read. The RPC ends exactly once, with the first of the server's `S`, a protocol error, the
+loss of the connection, the deadline, or cancellation; whatever ends it also sends the Close frame
+(1000 after `S` and for cancellation, 3102 for an error on the client's side) and then keeps reading
+until the server's, so that closing the connection cannot reset it over unread data and destroy that
+frame.
+
+The client is built for .NET Standard 2.1 and for .NET 8, and the two differ in one place, the WebSocket
+handshake (`WebSocketHandshake`). On .NET, `ClientWebSocket` sends the handshake through a handler of its
+own that follows redirects and discards the response of a refused handshake, with no option for either, so
+the library gives it a handler that does neither. .NET Standard 2.1 has no way to do that; Unity's
+`ClientWebSocket` performs the handshake itself, does not follow redirects, and reports a refused handshake
+without its status. A .NET runtime older than 8 runs the .NET Standard build and keeps the behavior of its
+own `ClientWebSocket`.
+
 ## Server architecture
 
 Endpoint routing via `AddConnectServices()` + `MapConnectService<TImpl>({Service}Definition.Instance)`.
@@ -98,6 +135,21 @@ Protocol concerns shared across handlers — strict content-type parsing, Accept
 q-values, bounded timeout handling — live in `ConnectServerProtocol`. Each handler validates the request,
 deserializes, builds a `ConnectContext`, invokes the service, and writes the response, converting
 `ConnectException` into an HTTP status + JSON (unary) or an EndStream frame (streaming).
+
+With `ConnectServerOptions.WebSocket.Enabled`, every procedure also takes GET requests that are WebSocket
+handshakes; a unary or server streaming procedure accepts the upgrade only to refuse the RPC in-band,
+which is the one place a browser can read the reason. `ConnectWebSocketHandler` refuses what concerns the
+connection (subprotocol, origin) with an HTTP status before the upgrade, and `ConnectWebSocketServerCall`
+runs the RPC. The handshake endpoint runs behind its own `UseWebSockets()` pipeline, so the application
+does not add the middleware.
+
+The call has one receive loop that owns every read of the connection. It checks each message against the
+request state (awaiting `M`, open, ended by `C`), decodes `B` messages into a bounded channel that the
+service method reads, and keeps reading after `C` and after `S`: a Close frame before `S` is how a client
+cancels, and reading until the client's Close frame is what keeps a connection reset from destroying `S`.
+A failure of the stream itself (a protocol error, an oversized message) is recorded once and outranks
+whatever the service method returns. The call always ends the same way: `M` if not yet sent, `S` with
+the outcome, a Close frame, then the wait for the client's.
 
 Health checks (`MapConnectHealthCheck`) are grpc.health.v1-compatible; server reflection
 (`MapConnectReflection`) serves standard gRPC Server Reflection over the Connect protocol, answering from

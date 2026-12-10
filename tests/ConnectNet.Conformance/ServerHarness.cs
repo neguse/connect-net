@@ -80,6 +80,14 @@ internal static class ServerHarness
             {
                 options.MessageReceiveLimit = request.MessageReceiveLimit;
             }
+            if (request.UseWebsocket)
+            {
+                options.WebSocket.Enabled = true;
+                foreach (var name in request.WebsocketAllowedHeaders)
+                {
+                    options.WebSocket.AllowedHeaders.Add(name);
+                }
+            }
         }, typeRegistry: typeRegistry);
         builder.Services.AddSingleton<ConformanceServiceImpl>();
 

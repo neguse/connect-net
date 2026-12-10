@@ -8,6 +8,7 @@ Build type-safe RPC clients and servers that work over HTTP/1.1 and HTTP/2.
 
 - **Unity compatible** — Client library targets .NET Standard 2.1
 - **Full RPC support** — Unary, Server Streaming, Client Streaming, Bidirectional Streaming
+- **WebSocket streaming** — Client and bidi streaming for clients without HTTP/2
 - **Multiple codecs** — Protobuf and JSON
 - **gzip/deflate compression** — Request and opt-in response compression with negotiation
 - **Interceptors** — Client-side and server-side middleware for unary RPCs
@@ -91,7 +92,7 @@ The steps below were run on Unity 6000.3 with the Mono and IL2CPP scripting back
 1. Build the client and its dependencies, then copy every DLL into `Assets/Plugins`:
 
    ```bash
-   dotnet publish src/ConnectNet.Client -c Release -o out
+   dotnet publish src/ConnectNet.Client -c Release -f netstandard2.1 -o out
    ```
 
 2. Generate the code and copy all three files into `Assets`. `<Service>Definition` is the server's and is compiled out in Unity.
@@ -110,9 +111,25 @@ var client = new GreeterServiceClient(channel);
 var response = await client.SayHelloAsync(new HelloRequest { Name = "Unity" });
 ```
 
+Client Streaming and Bidirectional Streaming need either WebSocket streaming or HTTP/2.
+
+#### WebSocket streaming
+
+With [WebSocket streaming](#websocket-streaming), Client Streaming and Bidirectional Streaming work over HTTP/1.1 with what Unity ships: no native library. The server must enable it.
+
+```csharp
+// HTTP/1.1 + WebSocket: enables all RPC types
+var options = new ConnectChannelOptions();
+options.WebSocket.Enabled = true;
+var channel = ConnectChannel.ForAddress("https://api.example.com", options);
+var client = new GreeterServiceClient(channel);
+```
+
+This was run on Unity 6000.3 with the Mono and IL2CPP scripting backends on Linux. It is not available on WebGL, which has no `ClientWebSocket`.
+
 #### HTTP/2 with YetAnotherHttpHandler
 
-For Client Streaming and Bidirectional Streaming, HTTP/2 is required. Use [YetAnotherHttpHandler](https://github.com/Cysharp/YetAnotherHttpHandler) (YAHA) as the HTTP transport:
+[YetAnotherHttpHandler](https://github.com/Cysharp/YetAnotherHttpHandler) (YAHA) is an HTTP/2 transport, which also carries Client Streaming and Bidirectional Streaming:
 
 ```csharp
 // HTTP/2: enables all RPC types including Client/Bidi Streaming
@@ -134,7 +151,7 @@ var channel = ConnectChannel.ForAddress("https://api.example.com", new ConnectCh
 var client = new GreeterServiceClient(channel);
 ```
 
-Client Streaming and Bidirectional Streaming are not available on WebGL because the browser stack does not expose HTTP/2.
+Client Streaming and Bidirectional Streaming are not available on WebGL: the browser stack does not expose HTTP/2, and the client's WebSocket streaming does not run there.
 
 ## Streaming
 
@@ -233,6 +250,49 @@ call.CloseSend();
 await readTask;
 ```
 
+### WebSocket Streaming
+
+Client Streaming and Bidirectional Streaming need a request body that streams, which HTTP/1.1 clients and browsers cannot send. The Connect protocol carries these two RPC types over a [WebSocket](https://connectrpc.com/docs/protocol/#websocket-streaming) instead, one RPC per connection. Unary and Server Streaming stay on HTTP.
+
+The server opts in:
+
+```csharp
+builder.Services.AddConnectServices(o =>
+{
+    o.WebSocket.Enabled = true;
+    o.WebSocket.AllowedHeaders.Add("Authorization");
+    o.WebSocket.AllowedOrigins.Add("https://app.example.com");
+});
+```
+
+Client streaming and bidi streaming procedures then accept a WebSocket upgrade on their usual path, next to HTTP. The service code does not change.
+
+The client opts in per channel:
+
+```csharp
+var options = new ConnectChannelOptions();
+options.WebSocket.Enabled = true;
+var channel = ConnectChannel.ForAddress("http://localhost:5000", options);
+```
+
+`ClientStreamCall` and `BidiStreamCall` are used as before; each call opens its own WebSocket. A client streaming call sends each message when `SendAsync` is called, instead of buffering the messages until `CloseAndReceiveAsync`.
+
+On the server:
+
+- **The handshake is HTTP/1.1.** The listener must offer HTTP/1.1. WebSocket over HTTP/2 (RFC 8441) is not part of the protocol and is refused, but Kestrel offers it to every HTTP/2 client, so a browser that reaches the server over HTTP/2 may attempt it. Serve browser clients from an endpoint that negotiates HTTP/1.1.
+- **Request headers** travel in the client's first WebSocket message, because a browser cannot set headers on the handshake. The server accepts only the names in `AllowedHeaders`, which is empty by default, and fails an RPC that sends any other. Never list a header that a proxy sets to identify the user: any client can send a listed header.
+- **Origins.** A browser sends a WebSocket handshake without a CORS preflight and attaches the user's cookies, so a handshake is refused with 403 unless the host and port of its `Origin` match its `Host`, or the origin is in `AllowedOrigins`. A handshake without `Origin` is not from a browser and is accepted.
+- **Authentication.** HTTP middleware sees only the handshake. Check an RPC's credentials in the service method, from `context.RequestHeaders`.
+- **Timeouts** travel in the `connect-timeout-ms` query parameter and reach the service as `context.Timeout`, as on HTTP.
+- **Compression** is not negotiated: messages over WebSocket are sent uncompressed.
+
+On the client:
+
+- **Request headers** in `CallOptions.Headers` are sent in the first WebSocket message, so the server must list them in `AllowedHeaders`. A header the protocol reserves, such as `Cookie`, fails the call.
+- **The connection** is not the channel's `HttpClient`. `WebSocket.Configure` receives the `ClientWebSocketOptions` of each call: certificates, a proxy, the keep-alive interval. A header set there with `SetRequestHeader` is sent on the handshake, where HTTP middleware sees it and the allow list does not apply.
+- **A refused handshake** fails the call. On .NET 8 and later the error is the Connect error in the response, or the code for its HTTP status; on Unity it is `unavailable`, because the status is not exposed there.
+- **Redirects** of the handshake are not followed, on .NET 8 and later and on Unity. An older .NET runtime uses the .NET Standard build, and its `ClientWebSocket` follows them.
+
 ## Configuration
 
 ### Compression
@@ -304,7 +364,7 @@ builder.Services.AddConnectServices(options =>
 
 Set a per-call timeout using `CallOptions`. The client enforces the deadline locally
 (the call fails with `ConnectCode.DeadlineExceeded`), and the server also receives it
-via `Connect-Timeout-Ms`.
+via `Connect-Timeout-Ms`. A service method reads it from `context.Timeout`.
 
 ```csharp
 var response = await client.SayHelloAsync(
@@ -526,7 +586,7 @@ Upgrading from the handwritten evaluators? The observable changes are listed in
 | Package | Target | Description |
 |---------|--------|-------------|
 | **ConnectNet** | .NET Standard 2.1 | Core library: codecs (`ICodec`, `ProtobufCodec`, `JsonCodec`), errors (`ConnectException`, `ConnectCode`), envelope framing, compression (`GzipCompressor`) |
-| **ConnectNet.Client** | .NET Standard 2.1 | Client library: `ConnectChannel`, `CallOptions`, `ClientStreamCall`, `BidiStreamCall`, `StreamingContent` |
+| **ConnectNet.Client** | .NET Standard 2.1, .NET 8 | Client library: `ConnectChannel`, `CallOptions`, `ClientStreamCall`, `BidiStreamCall`, `StreamingContent` |
 | **ConnectNet.Validation** | .NET 10 | protovalidate: `ProtoValidator`, `ValidateInterceptor` |
 | **ConnectNet.Server** | .NET 10 | Server library: ASP.NET Core integration, unary/streaming handlers, health checks, reflection |
 | **protoc-gen-connect-csharp** | Go | Code generation plugin for `protoc` |
@@ -536,7 +596,7 @@ Internal design and design decisions are documented in [docs/design.md](docs/des
 
 ## Conformance
 
-connect-net passes **100%** of the [connectrpc/conformance](https://github.com/connectrpc/conformance) suite (v1.0.5) in both client and server modes.
+connect-net passes **100%** of the [connectrpc/conformance](https://github.com/connectrpc/conformance) suite (v1.0.8) in both client and server modes, WebSocket streaming included.
 
 `ConnectNet.Validation` passes every case of the pinned [protovalidate](https://github.com/bufbuild/protovalidate)
 conformance suite (2,872 cases, strict error and message comparison) and every required file of the

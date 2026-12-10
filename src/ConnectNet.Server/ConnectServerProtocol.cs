@@ -22,26 +22,15 @@ internal static class ConnectServerProtocol
     private const string StreamingPrefix = "application/connect+";
 
     /// <summary>
-    /// Returns the media type portion of a Content-Type header (parameters such as
-    /// <c>; charset=utf-8</c> stripped), trimmed.
-    /// </summary>
-    private static ReadOnlySpan<char> MediaTypeOf(string contentType)
-    {
-        var span = contentType.AsSpan();
-        var semi = span.IndexOf(';');
-        return (semi >= 0 ? span.Slice(0, semi) : span).Trim();
-    }
-
-    /// <summary>
     /// Strict Content-Type match: the media type must equal <paramref name="expected"/>
-    /// exactly (ignoring case and optional parameters). Unlike a StartsWith check this
+    /// exactly (ignoring case and the parameters that do not select a codec). Unlike a StartsWith check this
     /// rejects e.g. <c>application/protobuf</c> when <c>application/proto</c> is expected.
     /// </summary>
     internal static bool MatchesContentType(string? contentType, string expected)
     {
         if (string.IsNullOrEmpty(contentType))
             return false;
-        return MediaTypeOf(contentType!).Equals(expected.AsSpan(), StringComparison.OrdinalIgnoreCase);
+        return ConnectContentType.Canonicalize(contentType!).Equals(expected, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -55,7 +44,7 @@ internal static class ConnectServerProtocol
         if (string.IsNullOrEmpty(contentType))
             return null;
 
-        var mediaType = MediaTypeOf(contentType!).ToString();
+        var mediaType = ConnectContentType.Canonicalize(contentType!);
         var streaming = methodType != ConnectMethodType.Unary;
 
         if (streaming)
@@ -107,8 +96,11 @@ internal static class ConnectServerProtocol
         return copy;
     };
 
-    internal static ConnectContext CreateContext(HttpRequest request, CancellationToken ct)
-        => new(request.Headers, CopyRequestHeaders, ct);
+    internal static ConnectContext CreateContext(HttpRequest request, long? timeoutMs, CancellationToken ct)
+        => new(request.Headers, CopyRequestHeaders, ct) { Timeout = ToTimeout(timeoutMs) };
+
+    internal static TimeSpan? ToTimeout(long? timeoutMs)
+        => timeoutMs is long ms ? TimeSpan.FromMilliseconds(ms) : null;
 
     internal static int CompressMinBytes(ConnectServerOptions? options)
         => options?.CompressMinBytes ?? ConnectServerOptions.DefaultCompressMinBytes;
@@ -250,31 +242,65 @@ internal static class ConnectServerProtocol
     private const long MaxCancelAfterMs = uint.MaxValue - 2;
 
     /// <summary>
-    /// Parses Connect-Timeout-Ms and, when present, starts a linked timeout CTS. The
-    /// value is clamped to <see cref="ConnectServerOptions.MaxTimeoutMs"/> (when set) and
-    /// always to the maximum value the timer infrastructure supports, so an attacker
-    /// cannot crash the request with a huge header value.
-    /// Returns null (and leaves <paramref name="ct"/> untouched) when no timeout applies.
+    /// Reads a Connect timeout: absent, or 1 to 10 ASCII digits of milliseconds. Returns false
+    /// with the error to report when the value is malformed (InvalidArgument) or zero, whose
+    /// deadline has already passed (DeadlineExceeded); the handler must not run in either case.
+    /// </summary>
+    internal static bool TryReadTimeout(StringValues value, out long? timeoutMs, out ConnectException? error)
+    {
+        timeoutMs = null;
+        error = null;
+        if (value.Count == 0)
+            return true;
+
+        var text = value.Count == 1 ? value[0] ?? "" : value.ToString();
+        if (text.Length == 0 || text.Length > 10)
+        {
+            error = new ConnectException(ConnectCode.InvalidArgument, $"invalid timeout \"{text}\": expected 1 to 10 digits");
+            return false;
+        }
+
+        long parsed = 0;
+        foreach (var c in text)
+        {
+            if (c < '0' || c > '9')
+            {
+                error = new ConnectException(ConnectCode.InvalidArgument, $"invalid timeout \"{text}\": expected 1 to 10 digits");
+                return false;
+            }
+            parsed = parsed * 10 + (c - '0');
+        }
+
+        if (parsed == 0)
+        {
+            error = new ConnectException(ConnectCode.DeadlineExceeded, "timeout is zero");
+            return false;
+        }
+        timeoutMs = parsed;
+        return true;
+    }
+
+    /// <summary>
+    /// Starts a linked timeout CTS for <paramref name="timeoutMs"/>, clamped to
+    /// <see cref="ConnectServerOptions.MaxTimeoutMs"/> (when set). Returns null (and leaves
+    /// <paramref name="ct"/> untouched) when there is no timeout.
     /// </summary>
     internal static CancellationTokenSource? StartTimeout(
-        HttpContext httpContext,
+        long? timeoutMs,
         ConnectServerOptions? options,
         ref CancellationToken ct)
     {
-        if (!httpContext.Request.Headers.TryGetValue("Connect-Timeout-Ms", out var timeoutStr) ||
-            !long.TryParse(timeoutStr, out var timeoutMs) || timeoutMs <= 0)
-        {
+        if (timeoutMs is not long ms)
             return null;
-        }
 
         var maxTimeout = options?.MaxTimeoutMs ?? 0;
-        if (maxTimeout > 0 && timeoutMs > maxTimeout)
-            timeoutMs = maxTimeout;
-        if (timeoutMs > MaxCancelAfterMs)
-            timeoutMs = MaxCancelAfterMs;
+        if (maxTimeout > 0 && ms > maxTimeout)
+            ms = maxTimeout;
+        if (ms > MaxCancelAfterMs)
+            ms = MaxCancelAfterMs;
 
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(httpContext.RequestAborted);
-        cts.CancelAfter(TimeSpan.FromMilliseconds(timeoutMs));
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMilliseconds(ms));
         ct = cts.Token;
         return cts;
     }
