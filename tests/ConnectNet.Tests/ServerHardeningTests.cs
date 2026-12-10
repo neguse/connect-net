@@ -269,10 +269,80 @@ public class ServerHardeningTests
         using var client = server.CreateClient();
 
         using var httpRequest = BuildUnaryRequest("/hardening.Test/Echo", new HelloRequest { Name = "big" }.ToByteArray());
-        httpRequest.Headers.Add("Connect-Timeout-Ms", "9223372036854775806");
+        httpRequest.Headers.Add("Connect-Timeout-Ms", "9999999999");
         var response = await client.SendAsync(httpRequest);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("+5000")]
+    [InlineData("-5000")]
+    [InlineData("5000.0")]
+    [InlineData("5e3")]
+    [InlineData("0x1388")]
+    [InlineData("5_000")]
+    [InlineData("5000m")]
+    [InlineData("00000005000")]
+    public async Task Unary_MalformedTimeout_ReturnsInvalidArgument(string timeout)
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+
+        using var httpRequest = BuildUnaryRequest("/hardening.Test/Echo", new HelloRequest { Name = "t" }.ToByteArray());
+        httpRequest.Headers.TryAddWithoutValidation("Connect-Timeout-Ms", timeout);
+        var response = await client.SendAsync(httpRequest);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("invalid_argument", doc.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Unary_ZeroTimeout_ReturnsDeadlineExceeded()
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+
+        using var httpRequest = BuildUnaryRequest("/hardening.Test/Echo", new HelloRequest { Name = "t" }.ToByteArray());
+        httpRequest.Headers.Add("Connect-Timeout-Ms", "0");
+        var response = await client.SendAsync(httpRequest);
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("deadline_exceeded", doc.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Unary_TimeoutWithLeadingZeros_Succeeds()
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+
+        using var httpRequest = BuildUnaryRequest("/hardening.Test/Echo", new HelloRequest { Name = "t" }.ToByteArray());
+        httpRequest.Headers.Add("Connect-Timeout-Ms", "0000005000");
+        var response = await client.SendAsync(httpRequest);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ServerStream_MalformedTimeout_EndsStreamWithInvalidArgument()
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+
+        var body = await BuildEnvelopeBody(new HelloRequest { Name = "t" }.ToByteArray());
+        using var httpRequest = BuildUnaryRequest("/hardening.Test/EchoStream", body, "application/connect+proto");
+        httpRequest.Headers.Add("Connect-Timeout-Ms", "5000m");
+        var response = await client.SendAsync(httpRequest);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var frame = await Envelope.ReadAsync(await response.Content.ReadAsStreamAsync());
+        Assert.NotNull(frame);
+        Assert.Equal(Envelope.FlagEndStream, frame!.Value.flags);
+        using var doc = JsonDocument.Parse(frame.Value.data);
+        Assert.Equal("invalid_argument", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
     }
 
     // --- 10. Accept-Encoding with q=0 must not select that encoding ---
@@ -472,6 +542,36 @@ public class ServerHardeningTests
         Assert.True(response.Headers.Contains("Accept-Post"), "Accept-Post header expected on 415 response");
         var acceptPost = string.Join(",", response.Headers.GetValues("Accept-Post"));
         Assert.Contains("application/connect+proto", acceptPost);
+    }
+
+    [Fact]
+    public async Task Unary_JsonWithUnsupportedCharset_Returns415()
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+
+        using var httpRequest = BuildUnaryRequest("/hardening.Test/Echo",
+            Encoding.UTF8.GetBytes("{\"name\":\"cs\"}"), "application/json; charset=iso-8859-1");
+        var response = await client.SendAsync(httpRequest);
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("unknown", doc.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task ServerStream_JsonWithUnsupportedCharset_Returns415WithoutBody()
+    {
+        using var server = CreateServer();
+        using var client = server.CreateClient();
+
+        var body = await BuildEnvelopeBody(Encoding.UTF8.GetBytes("{\"name\":\"cs\"}"));
+        using var httpRequest = BuildUnaryRequest("/hardening.Test/EchoStream", body, "application/connect+json; charset=iso-8859-1");
+        var response = await client.SendAsync(httpRequest);
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        Assert.Null(response.Content.Headers.ContentType);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     // --- 15. Connect-Protocol-Version is optional by default ---

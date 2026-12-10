@@ -74,9 +74,14 @@ internal static class ConnectServerStreamHandler
         request.Headers.TryGetValue("Connect-Accept-Encoding", out var acceptEncodingValues);
         var responseCompressor = ConnectServerProtocol.NegotiateResponseCompression(acceptEncodingValues, compressorRegistry, serverOptions);
 
-        // Parse Connect-Timeout-Ms header (clamped to a safe upper bound)
+        // Connect-Timeout-Ms: a malformed or zero value refuses the call before the handler runs
         var ct = httpContext.RequestAborted;
-        var timeoutCts = ConnectServerProtocol.StartTimeout(httpContext, serverOptions, ref ct);
+        if (!ConnectServerProtocol.TryReadTimeout(request.Headers["Connect-Timeout-Ms"], out var timeoutMs, out var timeoutError))
+        {
+            await WriteRejectionAsync(httpContext, codec, timeoutError!);
+            return;
+        }
+        var timeoutCts = ConnectServerProtocol.StartTimeout(timeoutMs, serverOptions, ref ct);
 
         // Resolve the effective receive limit once; used both for envelope read and decompression.
         var receiveLimit = serverOptions?.EffectiveReceiveLimit ?? Envelope.DefaultMaxMessageBytes;
@@ -267,6 +272,18 @@ internal static class ConnectServerStreamHandler
         {
             timeoutCts?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Refuses a streaming call before its handler runs: a 200 response whose only envelope
+    /// is the EndStream carrying <paramref name="error"/>.
+    /// </summary>
+    internal static Task WriteRejectionAsync(HttpContext httpContext, ICodec codec, ConnectException error)
+    {
+        var response = httpContext.Response;
+        response.StatusCode = 200;
+        response.ContentType = $"application/connect+{codec.Name}";
+        return WriteEndStreamAsync(response, error, new ConnectContext(), httpContext.RequestAborted);
     }
 
     private static readonly byte[] EmptyEndStream = Encoding.UTF8.GetBytes(BuildEndStreamJson(null, new ConnectContext()));

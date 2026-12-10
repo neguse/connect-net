@@ -438,7 +438,7 @@ public sealed class ConnectChannel : IDisposable
             // Successful unary responses must carry exactly the unary content type for the
             // negotiated codec; streaming content types and missing content types are
             // protocol violations (Internal per the Connect spec).
-            var contentType = httpResponse.Content.Headers.ContentType?.MediaType;
+            var contentType = ResponseMediaType(httpResponse);
             if (contentType == null)
             {
                 throw new ConnectException(ConnectCode.Internal, "missing content-type in unary response");
@@ -501,7 +501,8 @@ public sealed class ConnectChannel : IDisposable
         var messageEncoded = Base64UrlEncode(body);
 
         var uriBuilder = new UriBuilder(BuildProcedureUri(_baseUri, procedure));
-        var query = $"encoding={Uri.EscapeDataString(_codec.Name)}&message={Uri.EscapeDataString(messageEncoded)}&base64=1&connect=v1";
+        // The order the protocol recommends, so that shared caches see one URL per request.
+        var query = $"connect=v1&base64=1&encoding={Uri.EscapeDataString(_codec.Name)}&message={Uri.EscapeDataString(messageEncoded)}";
         uriBuilder.Query = query;
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Get, uriBuilder.Uri) { Version = Http2 };
@@ -575,7 +576,7 @@ public sealed class ConnectChannel : IDisposable
         // Successful unary responses must carry exactly the unary content type for the
         // negotiated codec; streaming content types and missing content types are
         // protocol violations (Internal per the Connect spec).
-        var contentType = httpResponse.Content.Headers.ContentType?.MediaType;
+        var contentType = ResponseMediaType(httpResponse);
         if (contentType == null)
         {
             throw new ConnectException(ConnectCode.Internal, "missing content-type in unary response");
@@ -760,7 +761,7 @@ public sealed class ConnectChannel : IDisposable
         // Response headers already extracted above
 
         // Validate streaming Content-Type
-        var streamContentType = httpResponse.Content.Headers.ContentType?.MediaType;
+        var streamContentType = ResponseMediaType(httpResponse);
         if (streamContentType != null && !string.Equals(streamContentType, _streamingContentType, StringComparison.OrdinalIgnoreCase))
         {
             throw new ConnectException(ConnectCode.Internal, $"unexpected content-type: {streamContentType}");
@@ -843,6 +844,20 @@ public sealed class ConnectChannel : IDisposable
                 decompressBuf?.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// The response's media type as it selects a codec (see <see cref="ConnectContentType"/>),
+    /// or null when the response has no Content-Type.
+    /// </summary>
+    internal static string? ResponseMediaType(HttpResponseMessage httpResponse)
+    {
+        var contentType = httpResponse.Content.Headers.ContentType;
+        if (contentType == null)
+            return null;
+        return contentType.Parameters.Count == 0
+            ? contentType.MediaType
+            : ConnectContentType.Canonicalize(contentType.ToString());
     }
 
     internal static void ExtractResponseHeaders(HttpResponseMessage httpResponse, CallOptions options)

@@ -74,9 +74,14 @@ internal static class ConnectBidiStreamHandler
         request.Headers.TryGetValue("Connect-Accept-Encoding", out var acceptEncodingValues);
         var responseCompressor = ConnectServerProtocol.NegotiateResponseCompression(acceptEncodingValues, compressorRegistry, serverOptions);
 
-        // Parse Connect-Timeout-Ms header (clamped to a safe upper bound)
+        // Connect-Timeout-Ms: a malformed or zero value refuses the call before the handler runs
         var ct = httpContext.RequestAborted;
-        var timeoutCts = ConnectServerProtocol.StartTimeout(httpContext, serverOptions, ref ct);
+        if (!ConnectServerProtocol.TryReadTimeout(request.Headers["Connect-Timeout-Ms"], out var timeoutMs, out var timeoutError))
+        {
+            await ConnectServerStreamHandler.WriteRejectionAsync(httpContext, codec, timeoutError!);
+            return;
+        }
+        var timeoutCts = ConnectServerProtocol.StartTimeout(timeoutMs, serverOptions, ref ct);
 
         try
         {

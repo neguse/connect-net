@@ -138,7 +138,7 @@ public class ClientStreamCall<TReq, TRes> : IDisposable
         }
 
         // Validate streaming Content-Type
-        var streamContentType = httpResponse.Content.Headers.ContentType?.MediaType;
+        var streamContentType = ConnectChannel.ResponseMediaType(httpResponse);
         var expectedStreamContentType = $"application/connect+{_codec.Name}";
         if (streamContentType != null && !string.Equals(streamContentType, expectedStreamContentType, StringComparison.OrdinalIgnoreCase))
         {

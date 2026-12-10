@@ -179,6 +179,9 @@ public static class ConnectServiceExtensions
         var response = context.Response;
         response.StatusCode = 415;
         response.Headers["Accept-Post"] = ConnectServerProtocol.BuildAcceptPost(registry, methodType);
+        // A JSON error body is the unary error format; a streaming client does not read it.
+        if (methodType != ConnectMethodType.Unary)
+            return;
         response.ContentType = "application/json";
         var error = new ConnectException(ConnectCode.Unknown,
             $"unsupported content type: {context.Request.ContentType}");
