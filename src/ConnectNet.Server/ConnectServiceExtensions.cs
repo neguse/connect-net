@@ -54,6 +54,9 @@ public class ConnectServerOptions
     /// </summary>
     public int CompressMinBytes { get; set; } = DefaultCompressMinBytes;
 
+    /// <summary>WebSocket streaming, for clients that cannot stream a request body over HTTP. Off by default.</summary>
+    public ConnectWebSocketOptions WebSocket { get; } = new();
+
     internal int EffectiveReceiveLimit
         => MessageReceiveLimit == 0
             ? int.MaxValue
@@ -94,6 +97,8 @@ public static class ConnectServiceExtensions
     {
         var reflection = builder.ServiceProvider.GetService<ConnectReflectionService>();
         reflection?.AddService(definition.ServiceName, definition.FileDescriptor);
+
+        var webSocket = builder.ServiceProvider.GetService<ConnectServerOptions>()?.WebSocket.Enabled == true;
 
         foreach (var method in definition.Methods)
         {
@@ -144,12 +149,13 @@ public static class ConnectServiceExtensions
                 }
             });
 
-            // Register a GET route only for unary methods explicitly marked side-effect
-            // free (idempotency_level = NO_SIDE_EFFECTS). Exposing every unary method over
-            // GET would allow CSRF against state-changing RPCs.
+            // A unary method answers GET only when it is explicitly marked side-effect free
+            // (idempotency_level = NO_SIDE_EFFECTS). Exposing every unary method over GET
+            // would allow CSRF against state-changing RPCs.
+            RequestDelegate? get = null;
             if (method.MethodType == ConnectMethodType.Unary && method.IsNoSideEffects)
             {
-                builder.MapGet(method.Procedure, async (HttpContext context) =>
+                get = async context =>
                 {
                     try
                     {
@@ -168,9 +174,42 @@ public static class ConnectServiceExtensions
                             await context.Response.WriteAsync(error.ToJson());
                         }
                     }
-                });
+                };
             }
+
+            if (webSocket)
+                get = AcceptWebSocket<TService>(builder, method, get);
+            if (get != null)
+                builder.MapGet(method.Procedure, get);
         }
+    }
+
+    /// <summary>
+    /// Routes the WebSocket handshakes among a procedure's GET requests to the WebSocket
+    /// handler, behind the WebSocket middleware it needs, and the rest to
+    /// <paramref name="httpGet"/>. Every procedure takes the handshake, because the ones that
+    /// cannot be called over WebSocket still have to say so in-band.
+    /// </summary>
+    private static RequestDelegate AcceptWebSocket<TService>(
+        IEndpointRouteBuilder builder, ConnectMethodDescriptor method, RequestDelegate? httpGet)
+        where TService : class
+    {
+        var pipeline = builder.CreateApplicationBuilder();
+        pipeline.UseWebSockets();
+        pipeline.Run(context => ConnectWebSocketHandler.HandleAsync(
+            context, method, () => context.RequestServices.GetRequiredService<TService>()));
+        var handshake = pipeline.Build();
+
+        return context =>
+        {
+            if (ConnectWebSocketHandler.IsHandshake(context.Request))
+                return handshake(context);
+            if (httpGet != null)
+                return httpGet(context);
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            context.Response.Headers.Allow = "POST";
+            return System.Threading.Tasks.Task.CompletedTask;
+        };
     }
 
     private static async System.Threading.Tasks.Task WriteUnsupportedMediaTypeAsync(

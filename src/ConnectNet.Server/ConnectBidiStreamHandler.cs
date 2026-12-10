@@ -107,7 +107,7 @@ internal static class ConnectBidiStreamHandler
                 response.Headers["Connect-Content-Encoding"] = responseCompressor.Name;
             }
 
-            var context = ConnectServerProtocol.CreateContext(request, ct);
+            var context = ConnectServerProtocol.CreateContext(request, timeoutMs, ct);
             ConnectException? streamError = null;
 
             try

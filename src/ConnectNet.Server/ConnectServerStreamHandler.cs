@@ -180,7 +180,7 @@ internal static class ConnectServerStreamHandler
                 response.Headers["Connect-Content-Encoding"] = responseCompressor.Name;
             }
 
-            var context = ConnectServerProtocol.CreateContext(request, ct);
+            var context = ConnectServerProtocol.CreateContext(request, timeoutMs, ct);
             var handler = method.ServerStreamHandler;
             if (handler == null)
             {
@@ -297,6 +297,9 @@ internal static class ConnectServerStreamHandler
     }
 
     internal static string BuildEndStreamJson(ConnectException? error, ConnectContext context)
+        => BuildEndStreamJson(error, context.ResponseTrailersOrEmpty);
+
+    internal static string BuildEndStreamJson(ConnectException? error, IEnumerable<KeyValuePair<string, string>> trailers)
     {
         using var stream = new MemoryStream();
         using var writer = new Utf8JsonWriter(stream);
@@ -311,7 +314,7 @@ internal static class ConnectServerStreamHandler
         }
 
         writer.WriteStartObject("metadata");
-        foreach (var trailer in context.ResponseTrailersOrEmpty)
+        foreach (var trailer in trailers)
         {
             writer.WriteStartArray(trailer.Key);
             writer.WriteStringValue(trailer.Value);

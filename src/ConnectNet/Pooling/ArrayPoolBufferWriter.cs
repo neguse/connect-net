@@ -45,6 +45,13 @@ internal sealed class ArrayPoolBufferWriter : IBufferWriter<byte>, IDisposable
         return result;
     }
 
+    /// <summary>Forgets the written bytes and keeps the buffer, to write the next message into it.</summary>
+    public void Clear()
+    {
+        EnsureNotDisposed();
+        _written = 0;
+    }
+
     public void Advance(int count)
     {
         EnsureNotDisposed();

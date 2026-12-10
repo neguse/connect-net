@@ -8,6 +8,7 @@ Build type-safe RPC clients and servers that work over HTTP/1.1 and HTTP/2.
 
 - **Unity compatible** — Client library targets .NET Standard 2.1
 - **Full RPC support** — Unary, Server Streaming, Client Streaming, Bidirectional Streaming
+- **WebSocket streaming** — Client and bidi streaming for clients without HTTP/2
 - **Multiple codecs** — Protobuf and JSON
 - **gzip/deflate compression** — Request and opt-in response compression with negotiation
 - **Interceptors** — Client-side and server-side middleware for unary RPCs
@@ -233,6 +234,30 @@ call.CloseSend();
 await readTask;
 ```
 
+### WebSocket Streaming
+
+Client Streaming and Bidirectional Streaming need a request body that streams, which HTTP/1.1 clients and browsers cannot send. The Connect protocol carries these two RPC types over a [WebSocket](https://connectrpc.com/docs/protocol/#websocket-streaming) instead, one RPC per connection. Unary and Server Streaming stay on HTTP.
+
+The server opts in:
+
+```csharp
+builder.Services.AddConnectServices(o =>
+{
+    o.WebSocket.Enabled = true;
+    o.WebSocket.AllowedHeaders.Add("Authorization");
+    o.WebSocket.AllowedOrigins.Add("https://app.example.com");
+});
+```
+
+Client streaming and bidi streaming procedures then accept a WebSocket upgrade on their usual path, next to HTTP. The service code does not change.
+
+- **The handshake is HTTP/1.1.** The listener must offer HTTP/1.1. WebSocket over HTTP/2 (RFC 8441) is not part of the protocol and is refused, but Kestrel offers it to every HTTP/2 client, so a browser that reaches the server over HTTP/2 may attempt it. Serve browser clients from an endpoint that negotiates HTTP/1.1.
+- **Request headers** travel in the client's first WebSocket message, because a browser cannot set headers on the handshake. The server accepts only the names in `AllowedHeaders`, which is empty by default, and fails an RPC that sends any other. Never list a header that a proxy sets to identify the user: any client can send a listed header.
+- **Origins.** A browser sends a WebSocket handshake without a CORS preflight and attaches the user's cookies, so a handshake is refused with 403 unless the host and port of its `Origin` match its `Host`, or the origin is in `AllowedOrigins`. A handshake without `Origin` is not from a browser and is accepted.
+- **Authentication.** HTTP middleware sees only the handshake. Check an RPC's credentials in the service method, from `context.RequestHeaders`.
+- **Timeouts** travel in the `connect-timeout-ms` query parameter and reach the service as `context.Timeout`, as on HTTP.
+- **Compression** is not negotiated: messages over WebSocket are sent uncompressed.
+
 ## Configuration
 
 ### Compression
@@ -304,7 +329,7 @@ builder.Services.AddConnectServices(options =>
 
 Set a per-call timeout using `CallOptions`. The client enforces the deadline locally
 (the call fails with `ConnectCode.DeadlineExceeded`), and the server also receives it
-via `Connect-Timeout-Ms`.
+via `Connect-Timeout-Ms`. A service method reads it from `context.Timeout`.
 
 ```csharp
 var response = await client.SayHelloAsync(

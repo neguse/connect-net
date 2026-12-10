@@ -72,9 +72,12 @@ jobs:
           echo "${CONFORMANCE_SHA256}  /tmp/connectconformance.tar.gz" | sha256sum -c -
           tar xzf /tmp/connectconformance.tar.gz -C /tmp
 
+      # The config enables WebSocket streaming for the server. The client does not have it,
+      # so its WebSocket cases are left out.
       - name: Conformance (client)
         run: |
           /tmp/connectconformance --mode client --conf tests/ConnectNet.Conformance/config.yaml \
+            --skip '**/WebSocket:true/**' \
             -- dotnet run --no-build --project tests/ConnectNet.Conformance -- --mode client
 
       - name: Conformance (server)

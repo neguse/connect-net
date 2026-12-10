@@ -96,8 +96,11 @@ internal static class ConnectServerProtocol
         return copy;
     };
 
-    internal static ConnectContext CreateContext(HttpRequest request, CancellationToken ct)
-        => new(request.Headers, CopyRequestHeaders, ct);
+    internal static ConnectContext CreateContext(HttpRequest request, long? timeoutMs, CancellationToken ct)
+        => new(request.Headers, CopyRequestHeaders, ct) { Timeout = ToTimeout(timeoutMs) };
+
+    internal static TimeSpan? ToTimeout(long? timeoutMs)
+        => timeoutMs is long ms ? TimeSpan.FromMilliseconds(ms) : null;
 
     internal static int CompressMinBytes(ConnectServerOptions? options)
         => options?.CompressMinBytes ?? ConnectServerOptions.DefaultCompressMinBytes;

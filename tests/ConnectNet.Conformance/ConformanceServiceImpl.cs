@@ -289,11 +289,9 @@ internal class ConformanceServiceImpl : ConformanceServiceBase
         }
         info.Requests.AddRange(requestMessages);
 
-        // Echo back Connect-Timeout-Ms if present
-        if (context.RequestHeaders.TryGetValue("Connect-Timeout-Ms", out var timeoutStr) &&
-            long.TryParse(timeoutStr, out var timeoutMs))
+        if (context.Timeout is TimeSpan timeout)
         {
-            info.TimeoutMs = timeoutMs;
+            info.TimeoutMs = (long)timeout.TotalMilliseconds;
         }
 
         return info;

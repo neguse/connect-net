@@ -60,7 +60,7 @@ internal static class ConnectUnaryHandler
         var timeoutCts = ConnectServerProtocol.StartTimeout(timeoutMs, serverOptions, ref ct);
 
         // Create context with request headers
-        var context = ConnectServerProtocol.CreateContext(request, ct);
+        var context = ConnectServerProtocol.CreateContext(request, timeoutMs, ct);
 
         ArrayPoolBufferWriter? rawWriter = null;
         ArrayPoolBufferWriter? decompressedWriter = null;
@@ -307,7 +307,7 @@ internal static class ConnectUnaryHandler
         var timeoutCts = ConnectServerProtocol.StartTimeout(timeoutMs, serverOptions, ref ct);
 
         // Create context with request headers
-        var getContext = ConnectServerProtocol.CreateContext(request, ct);
+        var getContext = ConnectServerProtocol.CreateContext(request, timeoutMs, ct);
 
         try
         {
