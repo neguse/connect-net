@@ -59,6 +59,12 @@ public class ConnectChannelOptions
     /// the client to allocate more than this for one message.
     /// </summary>
     public int MaxResponseBytes { get; set; } = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// WebSocket streaming: client streaming and bidi streaming RPCs for a channel that has
+    /// no HTTP/2.
+    /// </summary>
+    public ConnectWebSocketClientOptions WebSocket { get; } = new();
 }
 
 public sealed class ConnectChannel : IDisposable
@@ -133,6 +139,7 @@ public sealed class ConnectChannel : IDisposable
         Decompressors = new List<ICompressor>(options.Decompressors),
         Interceptors = new List<IClientInterceptor>(options.Interceptors),
         MaxResponseBytes = options.MaxResponseBytes,
+        WebSocket = { Enabled = options.WebSocket.Enabled, Configure = options.WebSocket.Configure },
     };
 
     private static (HttpClient client, bool owns) ResolveHttpClient(ConnectChannelOptions options)
@@ -623,7 +630,12 @@ public sealed class ConnectChannel : IDisposable
         where TReq : IMessage<TReq>
         where TRes : IMessage<TRes>, new()
     {
-        return new ClientStreamCall<TReq, TRes>(_httpClient, _baseUri, procedure, _codec, _channelOptions, options, ct);
+        if (_channelOptions.WebSocket.Enabled)
+        {
+            return new WebSocketClientStreamCall<TReq, TRes>(
+                new WebSocketCall<TReq, TRes>(_baseUri, procedure, _codec, _channelOptions, options, singleResponse: true, ct));
+        }
+        return new HttpClientStreamCall<TReq, TRes>(_httpClient, _baseUri, procedure, _codec, _channelOptions, options, ct);
     }
 
     public BidiStreamCall<TReq, TRes> BidiStreamAsync<TReq, TRes>(
@@ -631,7 +643,12 @@ public sealed class ConnectChannel : IDisposable
         where TReq : IMessage<TReq>
         where TRes : IMessage<TRes>, new()
     {
-        return new BidiStreamCall<TReq, TRes>(_httpClient, _baseUri, procedure, _codec, _channelOptions, options, ct);
+        if (_channelOptions.WebSocket.Enabled)
+        {
+            return new WebSocketBidiStreamCall<TReq, TRes>(
+                new WebSocketCall<TReq, TRes>(_baseUri, procedure, _codec, _channelOptions, options, singleResponse: false, ct));
+        }
+        return new HttpBidiStreamCall<TReq, TRes>(_httpClient, _baseUri, procedure, _codec, _channelOptions, options, ct);
     }
 
     public async IAsyncEnumerable<TRes> ServerStreamAsync<TReq, TRes>(
@@ -894,10 +911,18 @@ public sealed class ConnectChannel : IDisposable
         if (doc == null)
             return new ConnectException(ConnectCode.Internal, "invalid end-stream JSON");
 
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
             return new ConnectException(ConnectCode.Internal, "end-stream payload must be a JSON object");
 
+        return ReadEndStream(doc.RootElement, options);
+    }
+
+    /// <summary>
+    /// Reads an EndStreamResponse object: applies its trailers to <paramref name="options"/>
+    /// and returns the error it carries, or null when it carries none.
+    /// </summary>
+    internal static ConnectException? ReadEndStream(JsonElement root, CallOptions? options)
+    {
         if (options != null && root.TryGetProperty("metadata", out var metadataElement))
         {
             ExtractEndStreamTrailers(metadataElement, options);

@@ -117,6 +117,11 @@ internal static class ClientHarness
 
         channelOptions.HttpClient = httpClient;
         channelOptions.Codec = codec;
+        if (request.UseWebsocket)
+        {
+            channelOptions.WebSocket.Enabled = true;
+            channelOptions.WebSocket.Configure = options => ConfigureWebSocketTls(options, request);
+        }
         var channel = ConnectChannel.ForAddress(baseUri, channelOptions);
 
         // Build CallOptions
@@ -158,6 +163,7 @@ internal static class ClientHarness
                 StreamType.ServerStream => await ExecuteServerStreamAsync(channel, procedure, request, callOptions, cancelSpec, cts, timeoutCts),
                 StreamType.ClientStream => await ExecuteClientStreamAsync(channel, procedure, request, callOptions, cancelSpec, cts, timeoutCts),
                 StreamType.HalfDuplexBidiStream => await ExecuteBidiStreamAsync(channel, procedure, request, callOptions, cancelSpec, cts, timeoutCts, fullDuplex: false),
+                StreamType.FullDuplexBidiStream when request.UseWebsocket => await ExecuteFullDuplexAsync(channel, procedure, request, callOptions, cancelSpec, cts),
                 StreamType.FullDuplexBidiStream => await ExecuteBidiStreamAsync(channel, procedure, request, callOptions, cancelSpec, cts, timeoutCts, fullDuplex: true),
                 _ => throw new NotSupportedException($"Unsupported stream type: {request.StreamType}"),
             };
@@ -229,34 +235,11 @@ internal static class ClientHarness
             var serverCertBytes = request.ServerTlsCert.ToByteArray();
             var handler = new SocketsHttpHandler();
 
-            handler.SslOptions.RemoteCertificateValidationCallback = (message, cert, chain, errors) =>
-            {
-                if (errors == SslPolicyErrors.None)
-                    return true;
-
-                var trustedCert = X509CertificateLoader.LoadCertificate(serverCertBytes);
-                var cert2 = cert != null ? new X509Certificate2(cert) : null;
-                if (cert2 != null && cert2.Thumbprint == trustedCert.Thumbprint)
-                    return true;
-
-                if (chain != null && cert2 != null)
-                {
-                    chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-                    chain.ChainPolicy.CustomTrustStore.Add(trustedCert);
-                    return chain.Build(cert2);
-                }
-
-                return false;
-            };
+            handler.SslOptions.RemoteCertificateValidationCallback =
+                (_, cert, chain, errors) => TrustsServer(serverCertBytes, cert, chain, errors);
 
             if (request.ClientTlsCreds != null)
-            {
-                var clientCert = X509Certificate2.CreateFromPem(
-                    Encoding.UTF8.GetString(request.ClientTlsCreds.Cert.Span),
-                    Encoding.UTF8.GetString(request.ClientTlsCreds.Key.Span));
-                clientCert = X509CertificateLoader.LoadPkcs12(clientCert.Export(X509ContentType.Pkcs12), null);
-                handler.SslOptions.ClientCertificates = new X509CertificateCollection { clientCert };
-            }
+                handler.SslOptions.ClientCertificates = new X509CertificateCollection { LoadClientCertificate(request) };
 
             return new HttpClient(handler)
             {
@@ -271,6 +254,45 @@ internal static class ClientHarness
             DefaultRequestVersion = System.Net.HttpVersion.Version11,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
         };
+    }
+
+    private static bool TrustsServer(byte[] serverCertBytes, X509Certificate? cert, X509Chain? chain, SslPolicyErrors errors)
+    {
+        if (errors == SslPolicyErrors.None)
+            return true;
+
+        var trustedCert = X509CertificateLoader.LoadCertificate(serverCertBytes);
+        var cert2 = cert != null ? new X509Certificate2(cert) : null;
+        if (cert2 != null && cert2.Thumbprint == trustedCert.Thumbprint)
+            return true;
+
+        if (chain != null && cert2 != null)
+        {
+            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            chain.ChainPolicy.CustomTrustStore.Add(trustedCert);
+            return chain.Build(cert2);
+        }
+
+        return false;
+    }
+
+    private static X509Certificate2 LoadClientCertificate(ClientCompatRequest request)
+    {
+        var clientCert = X509Certificate2.CreateFromPem(
+            Encoding.UTF8.GetString(request.ClientTlsCreds.Cert.Span),
+            Encoding.UTF8.GetString(request.ClientTlsCreds.Key.Span));
+        return X509CertificateLoader.LoadPkcs12(clientCert.Export(X509ContentType.Pkcs12), null);
+    }
+
+    private static void ConfigureWebSocketTls(System.Net.WebSockets.ClientWebSocketOptions options, ClientCompatRequest request)
+    {
+        if (request.ServerTlsCert.IsEmpty)
+            return;
+
+        var serverCertBytes = request.ServerTlsCert.ToByteArray();
+        options.RemoteCertificateValidationCallback = (_, cert, chain, errors) => TrustsServer(serverCertBytes, cert, chain, errors);
+        if (request.ClientTlsCreds != null)
+            options.ClientCertificates = new X509CertificateCollection { LoadClientCertificate(request) };
     }
 
     private static string ConvertDerToPem(byte[] derBytes)
@@ -692,6 +714,90 @@ internal static class ClientHarness
 
         result.NumUnsentRequests = numUnsent;
         result.Payloads.AddRange(payloads);
+        PopulateHeadersAndTrailers(result, callOptions);
+
+        return result;
+    }
+
+    /// <summary>
+    /// A full-duplex stream as the conformance suite defines it: after each request the client
+    /// waits for one response, and stops sending as soon as the stream ends. A WebSocket
+    /// allows this over HTTP/1.1, and its tests depend on it.
+    /// </summary>
+    private static async Task<ClientResponseResult> ExecuteFullDuplexAsync(
+        ConnectChannel channel,
+        string procedure,
+        ClientCompatRequest request,
+        CallOptions callOptions,
+        ClientCompatRequest.Types.Cancel? cancelSpec,
+        CancellationTokenSource cts)
+    {
+        var result = new ClientResponseResult();
+        var numUnsent = request.RequestMessages.Count;
+
+        try
+        {
+            using var call = channel.BidiStreamAsync<BidiStreamRequest, BidiStreamResponse>(procedure, callOptions, cts.Token);
+            await using var responses = call.ReadResponsesAsync().GetAsyncEnumerator();
+
+            async Task<bool> ReadOneAsync()
+            {
+                if (!await responses.MoveNextAsync().ConfigureAwait(false))
+                    return false;
+                result.Payloads.Add(responses.Current.Payload ?? new ConformancePayload());
+                if (cancelSpec?.CancelTimingCase == ClientCompatRequest.Types.Cancel.CancelTimingOneofCase.AfterNumResponses
+                    && result.Payloads.Count >= cancelSpec.AfterNumResponses)
+                {
+                    cts.Cancel();
+                }
+                return true;
+            }
+
+            var ended = false;
+            foreach (var message in request.RequestMessages)
+            {
+                if (request.RequestDelayMs > 0)
+                    await Task.Delay(TimeSpan.FromMilliseconds(request.RequestDelayMs), cts.Token).ConfigureAwait(false);
+
+                await call.SendAsync(message.Unpack<BidiStreamRequest>()).ConfigureAwait(false);
+                numUnsent--;
+                if (!await ReadOneAsync().ConfigureAwait(false))
+                {
+                    ended = true;
+                    break;
+                }
+            }
+
+            if (!ended)
+            {
+                switch (cancelSpec?.CancelTimingCase)
+                {
+                    case ClientCompatRequest.Types.Cancel.CancelTimingOneofCase.BeforeCloseSend:
+                        cts.Cancel();
+                        break;
+                    case ClientCompatRequest.Types.Cancel.CancelTimingOneofCase.AfterCloseSendMs:
+                        call.CloseSend();
+                        cts.CancelAfter(TimeSpan.FromMilliseconds(cancelSpec.AfterCloseSendMs));
+                        break;
+                    default:
+                        call.CloseSend();
+                        break;
+                }
+                while (await ReadOneAsync().ConfigureAwait(false))
+                {
+                }
+            }
+        }
+        catch (ConnectException ex)
+        {
+            result.Error = ConvertError(ex);
+        }
+        catch (OperationCanceledException)
+        {
+            result.Error = new Error { Code = Code.Canceled, Message = "canceled" };
+        }
+
+        result.NumUnsentRequests = numUnsent;
         PopulateHeadersAndTrailers(result, callOptions);
 
         return result;

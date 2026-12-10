@@ -105,6 +105,24 @@ it as `IAsyncEnumerable<T>` (server streaming) or `ClientStreamCall` / `BidiStre
 Deadlines are not only propagated to the server via `Connect-Timeout-Ms` but also enforced locally on the
 client; expiry is classified as `ConnectCode.DeadlineExceeded` even when racing a caller-side cancel.
 
+`ClientStreamCall` and `BidiStreamCall` are abstract: the channel returns the HTTP implementation
+(`HttpClientStreamCall` / `HttpBidiStreamCall`) or, with `ConnectChannelOptions.WebSocket.Enabled`, the
+WebSocket one. Both WebSocket calls are thin faces of `WebSocketCall`, which is one RPC on one
+`ClientWebSocket`. A single task connects, sends the request headers in `M`, and then owns every read of
+the connection, handing response messages to the caller through `ResponseQueue`, which holds one message
+until it is read. The RPC ends exactly once, with the first of the server's `S`, a protocol error, the
+loss of the connection, the deadline, or cancellation; whatever ends it also sends the Close frame
+(1000 after `S` and for cancellation, 3102 for an error on the client's side) and then keeps reading
+until the server's, so that closing the connection cannot reset it over unread data and destroy that
+frame.
+
+The client is built for .NET Standard 2.1 and for .NET 8, and the two differ in one place, the WebSocket
+handshake (`WebSocketHandshake`). On .NET, `ClientWebSocket` sends the handshake through a handler of its
+own that follows redirects and discards the response of a refused handshake, with no option for either, so
+the library gives it a handler that does neither. .NET Standard 2.1 has no way to do that; Unity's
+`ClientWebSocket` performs the handshake itself, does not follow redirects, and reports a refused handshake
+without its status.
+
 ## Server architecture
 
 Endpoint routing via `AddConnectServices()` + `MapConnectService<TImpl>({Service}Definition.Instance)`.
