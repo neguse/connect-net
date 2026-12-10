@@ -48,6 +48,11 @@ if (this.RawResponse != null)
 writer.WritePropertyName(__ConnectJson.F5);
 global::ConnectNet.ConnectJson.WriteMessage(writer, this.RawResponse, fallback);
 }
+if (this.RawWebsocketResponse != null)
+{
+writer.WritePropertyName(__ConnectJson.F7);
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.RawWebsocketResponse, fallback);
+}
 writer.WriteEndObject();
 }
 
@@ -135,6 +140,17 @@ continue;
 this.RawResponse = global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.RawHTTPResponse>(ref reader, fallback);
 continue;
 }
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F7) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P7))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.RawWebsocketResponse = null;
+continue;
+}
+this.RawWebsocketResponse = global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.RawWebSocketResponse>(ref reader, fallback);
+continue;
+}
 reader.Read();
 reader.Skip();
 }
@@ -153,6 +169,8 @@ internal static readonly global::System.Text.Json.JsonEncodedText F6 = global::S
 internal static readonly global::System.Text.Json.JsonEncodedText P6 = global::System.Text.Json.JsonEncodedText.Encode("response_delay_ms");
 internal static readonly global::System.Text.Json.JsonEncodedText F5 = global::System.Text.Json.JsonEncodedText.Encode("rawResponse");
 internal static readonly global::System.Text.Json.JsonEncodedText P5 = global::System.Text.Json.JsonEncodedText.Encode("raw_response");
+internal static readonly global::System.Text.Json.JsonEncodedText F7 = global::System.Text.Json.JsonEncodedText.Encode("rawWebsocketResponse");
+internal static readonly global::System.Text.Json.JsonEncodedText P7 = global::System.Text.Json.JsonEncodedText.Encode("raw_websocket_response");
 }
 }
 public sealed partial class StreamResponseDefinition : global::ConnectNet.IConnectJsonMessage
@@ -204,6 +222,11 @@ if (this.RawResponse != null)
 {
 writer.WritePropertyName(__ConnectJson.F6);
 global::ConnectNet.ConnectJson.WriteMessage(writer, this.RawResponse, fallback);
+}
+if (this.RawWebsocketResponse != null)
+{
+writer.WritePropertyName(__ConnectJson.F7);
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.RawWebsocketResponse, fallback);
 }
 writer.WriteEndObject();
 }
@@ -294,6 +317,17 @@ continue;
 this.RawResponse = global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.RawHTTPResponse>(ref reader, fallback);
 continue;
 }
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F7) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P7))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.RawWebsocketResponse = null;
+continue;
+}
+this.RawWebsocketResponse = global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.RawWebSocketResponse>(ref reader, fallback);
+continue;
+}
 reader.Read();
 reader.Skip();
 }
@@ -312,6 +346,8 @@ internal static readonly global::System.Text.Json.JsonEncodedText F5 = global::S
 internal static readonly global::System.Text.Json.JsonEncodedText P5 = global::System.Text.Json.JsonEncodedText.Encode("response_trailers");
 internal static readonly global::System.Text.Json.JsonEncodedText F6 = global::System.Text.Json.JsonEncodedText.Encode("rawResponse");
 internal static readonly global::System.Text.Json.JsonEncodedText P6 = global::System.Text.Json.JsonEncodedText.Encode("raw_response");
+internal static readonly global::System.Text.Json.JsonEncodedText F7 = global::System.Text.Json.JsonEncodedText.Encode("rawWebsocketResponse");
+internal static readonly global::System.Text.Json.JsonEncodedText P7 = global::System.Text.Json.JsonEncodedText.Encode("raw_websocket_response");
 }
 }
 public sealed partial class UnaryRequest : global::ConnectNet.IConnectJsonMessage
@@ -1953,6 +1989,387 @@ internal static readonly global::System.Text.Json.JsonEncodedText F2 = global::S
 internal static readonly global::System.Text.Json.JsonEncodedText F3 = global::System.Text.Json.JsonEncodedText.Encode("unary");
 internal static readonly global::System.Text.Json.JsonEncodedText F4 = global::System.Text.Json.JsonEncodedText.Encode("stream");
 internal static readonly global::System.Text.Json.JsonEncodedText F5 = global::System.Text.Json.JsonEncodedText.Encode("trailers");
+}
+}
+public sealed partial class RawWebSocketRequest : global::ConnectNet.IConnectJsonMessage
+{
+void global::ConnectNet.IConnectJsonMessage.WriteJson(global::System.Text.Json.Utf8JsonWriter writer, global::Google.Protobuf.JsonFormatter fallback)
+{
+writer.WriteStartObject();
+if (this.Path.Length != 0)
+{
+writer.WritePropertyName(__ConnectJson.F1);
+global::ConnectNet.ConnectJson.WriteString(writer, this.Path);
+}
+if (this.QueryParams.Count != 0)
+{
+writer.WritePropertyName(__ConnectJson.F2);
+writer.WriteStartArray();
+for (var i = 0; i < this.QueryParams.Count; i++)
+{
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.QueryParams[i], fallback);
+}
+writer.WriteEndArray();
+}
+if (this.Headers.Count != 0)
+{
+writer.WritePropertyName(__ConnectJson.F3);
+writer.WriteStartArray();
+for (var i = 0; i < this.Headers.Count; i++)
+{
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.Headers[i], fallback);
+}
+writer.WriteEndArray();
+}
+if (this.Subprotocols.Count != 0)
+{
+writer.WritePropertyName(__ConnectJson.F4);
+writer.WriteStartArray();
+for (var i = 0; i < this.Subprotocols.Count; i++)
+{
+global::ConnectNet.ConnectJson.WriteString(writer, this.Subprotocols[i]);
+}
+writer.WriteEndArray();
+}
+if (this.OfferContextTakeover)
+{
+writer.WritePropertyName(__ConnectJson.F5);
+writer.WriteBooleanValue(this.OfferContextTakeover);
+}
+if (this.Messages.Count != 0)
+{
+writer.WritePropertyName(__ConnectJson.F6);
+writer.WriteStartArray();
+for (var i = 0; i < this.Messages.Count; i++)
+{
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.Messages[i], fallback);
+}
+writer.WriteEndArray();
+}
+writer.WriteEndObject();
+}
+
+void global::ConnectNet.IConnectJsonMessage.MergeJson(ref global::System.Text.Json.Utf8JsonReader reader, global::Google.Protobuf.JsonParser fallback)
+{
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartObject);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndObject)
+{
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F1))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Path = "";
+continue;
+}
+this.Path = global::ConnectNet.ConnectJson.ReadString(ref reader);
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F2) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P2))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.QueryParams.Clear();
+continue;
+}
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartArray);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndArray)
+{
+global::ConnectNet.ConnectJson.RejectNull(ref reader);
+this.QueryParams.Add(global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.Header>(ref reader, fallback));
+}
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F3))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Headers.Clear();
+continue;
+}
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartArray);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndArray)
+{
+global::ConnectNet.ConnectJson.RejectNull(ref reader);
+this.Headers.Add(global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.Header>(ref reader, fallback));
+}
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F4))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Subprotocols.Clear();
+continue;
+}
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartArray);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndArray)
+{
+global::ConnectNet.ConnectJson.RejectNull(ref reader);
+this.Subprotocols.Add(global::ConnectNet.ConnectJson.ReadString(ref reader));
+}
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F5) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P5))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.OfferContextTakeover = false;
+continue;
+}
+this.OfferContextTakeover = global::ConnectNet.ConnectJson.ReadBool(ref reader);
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F6))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Messages.Clear();
+continue;
+}
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartArray);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndArray)
+{
+global::ConnectNet.ConnectJson.RejectNull(ref reader);
+this.Messages.Add(global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.WebSocketMessage>(ref reader, fallback));
+}
+continue;
+}
+reader.Read();
+reader.Skip();
+}
+}
+
+private static class __ConnectJson
+{
+internal static readonly global::System.Text.Json.JsonEncodedText F1 = global::System.Text.Json.JsonEncodedText.Encode("path");
+internal static readonly global::System.Text.Json.JsonEncodedText F2 = global::System.Text.Json.JsonEncodedText.Encode("queryParams");
+internal static readonly global::System.Text.Json.JsonEncodedText P2 = global::System.Text.Json.JsonEncodedText.Encode("query_params");
+internal static readonly global::System.Text.Json.JsonEncodedText F3 = global::System.Text.Json.JsonEncodedText.Encode("headers");
+internal static readonly global::System.Text.Json.JsonEncodedText F4 = global::System.Text.Json.JsonEncodedText.Encode("subprotocols");
+internal static readonly global::System.Text.Json.JsonEncodedText F5 = global::System.Text.Json.JsonEncodedText.Encode("offerContextTakeover");
+internal static readonly global::System.Text.Json.JsonEncodedText P5 = global::System.Text.Json.JsonEncodedText.Encode("offer_context_takeover");
+internal static readonly global::System.Text.Json.JsonEncodedText F6 = global::System.Text.Json.JsonEncodedText.Encode("messages");
+}
+}
+public sealed partial class RawWebSocketResponse : global::ConnectNet.IConnectJsonMessage
+{
+void global::ConnectNet.IConnectJsonMessage.WriteJson(global::System.Text.Json.Utf8JsonWriter writer, global::Google.Protobuf.JsonFormatter fallback)
+{
+writer.WriteStartObject();
+if (this.Messages.Count != 0)
+{
+writer.WritePropertyName(__ConnectJson.F1);
+writer.WriteStartArray();
+for (var i = 0; i < this.Messages.Count; i++)
+{
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.Messages[i], fallback);
+}
+writer.WriteEndArray();
+}
+if (this.CloseCode != 0)
+{
+writer.WritePropertyName(__ConnectJson.F2);
+writer.WriteNumberValue(this.CloseCode);
+}
+if (this.OmitClose)
+{
+writer.WritePropertyName(__ConnectJson.F3);
+writer.WriteBooleanValue(this.OmitClose);
+}
+if (this.ExpectedClientCloseCodes.Count != 0)
+{
+writer.WritePropertyName(__ConnectJson.F4);
+writer.WriteStartArray();
+for (var i = 0; i < this.ExpectedClientCloseCodes.Count; i++)
+{
+writer.WriteNumberValue(this.ExpectedClientCloseCodes[i]);
+}
+writer.WriteEndArray();
+}
+writer.WriteEndObject();
+}
+
+void global::ConnectNet.IConnectJsonMessage.MergeJson(ref global::System.Text.Json.Utf8JsonReader reader, global::Google.Protobuf.JsonParser fallback)
+{
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartObject);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndObject)
+{
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F1))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Messages.Clear();
+continue;
+}
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartArray);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndArray)
+{
+global::ConnectNet.ConnectJson.RejectNull(ref reader);
+this.Messages.Add(global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.WebSocketMessage>(ref reader, fallback));
+}
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F2) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P2))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.CloseCode = 0;
+continue;
+}
+this.CloseCode = global::ConnectNet.ConnectJson.ReadUInt32(ref reader);
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F3) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P3))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.OmitClose = false;
+continue;
+}
+this.OmitClose = global::ConnectNet.ConnectJson.ReadBool(ref reader);
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F4) || global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.P4))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.ExpectedClientCloseCodes.Clear();
+continue;
+}
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartArray);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndArray)
+{
+global::ConnectNet.ConnectJson.RejectNull(ref reader);
+this.ExpectedClientCloseCodes.Add(global::ConnectNet.ConnectJson.ReadUInt32(ref reader));
+}
+continue;
+}
+reader.Read();
+reader.Skip();
+}
+}
+
+private static class __ConnectJson
+{
+internal static readonly global::System.Text.Json.JsonEncodedText F1 = global::System.Text.Json.JsonEncodedText.Encode("messages");
+internal static readonly global::System.Text.Json.JsonEncodedText F2 = global::System.Text.Json.JsonEncodedText.Encode("closeCode");
+internal static readonly global::System.Text.Json.JsonEncodedText P2 = global::System.Text.Json.JsonEncodedText.Encode("close_code");
+internal static readonly global::System.Text.Json.JsonEncodedText F3 = global::System.Text.Json.JsonEncodedText.Encode("omitClose");
+internal static readonly global::System.Text.Json.JsonEncodedText P3 = global::System.Text.Json.JsonEncodedText.Encode("omit_close");
+internal static readonly global::System.Text.Json.JsonEncodedText F4 = global::System.Text.Json.JsonEncodedText.Encode("expectedClientCloseCodes");
+internal static readonly global::System.Text.Json.JsonEncodedText P4 = global::System.Text.Json.JsonEncodedText.Encode("expected_client_close_codes");
+}
+}
+public sealed partial class WebSocketMessage : global::ConnectNet.IConnectJsonMessage
+{
+void global::ConnectNet.IConnectJsonMessage.WriteJson(global::System.Text.Json.Utf8JsonWriter writer, global::Google.Protobuf.JsonFormatter fallback)
+{
+writer.WriteStartObject();
+if ((int)this.Type != 0)
+{
+writer.WritePropertyName(__ConnectJson.F1);
+__ConnectJson.WriteEnum0(writer, this.Type);
+}
+if (this.Marker.Length != 0)
+{
+writer.WritePropertyName(__ConnectJson.F2);
+global::ConnectNet.ConnectJson.WriteString(writer, this.Marker);
+}
+if (this.Contents != null)
+{
+writer.WritePropertyName(__ConnectJson.F3);
+global::ConnectNet.ConnectJson.WriteMessage(writer, this.Contents, fallback);
+}
+writer.WriteEndObject();
+}
+
+void global::ConnectNet.IConnectJsonMessage.MergeJson(ref global::System.Text.Json.Utf8JsonReader reader, global::Google.Protobuf.JsonParser fallback)
+{
+global::ConnectNet.ConnectJson.ExpectToken(ref reader, global::System.Text.Json.JsonTokenType.StartObject);
+while (reader.Read() && reader.TokenType != global::System.Text.Json.JsonTokenType.EndObject)
+{
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F1))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Type = default;
+continue;
+}
+if (__ConnectJson.ReadEnum0(ref reader, out var enumValue))
+{
+this.Type = enumValue;
+}
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F2))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Marker = "";
+continue;
+}
+this.Marker = global::ConnectNet.ConnectJson.ReadString(ref reader);
+continue;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, __ConnectJson.F3))
+{
+reader.Read();
+if (reader.TokenType == global::System.Text.Json.JsonTokenType.Null)
+{
+this.Contents = null;
+continue;
+}
+this.Contents = global::ConnectNet.ConnectJson.ReadMessage<global::Connectrpc.Conformance.V1.MessageContents>(ref reader, fallback);
+continue;
+}
+reader.Read();
+reader.Skip();
+}
+}
+
+private static class __ConnectJson
+{
+internal static readonly global::System.Text.Json.JsonEncodedText F1 = global::System.Text.Json.JsonEncodedText.Encode("type");
+internal static readonly global::System.Text.Json.JsonEncodedText F2 = global::System.Text.Json.JsonEncodedText.Encode("marker");
+internal static readonly global::System.Text.Json.JsonEncodedText F3 = global::System.Text.Json.JsonEncodedText.Encode("contents");
+internal static void WriteEnum0(global::System.Text.Json.Utf8JsonWriter writer, global::Connectrpc.Conformance.V1.WebSocketMessageType value)
+{
+switch ((int)value)
+{
+case 0: writer.WriteStringValue("WEB_SOCKET_MESSAGE_TYPE_UNSPECIFIED"); break;
+case 1: writer.WriteStringValue("WEB_SOCKET_MESSAGE_TYPE_TEXT"); break;
+case 2: writer.WriteStringValue("WEB_SOCKET_MESSAGE_TYPE_BINARY"); break;
+default: writer.WriteNumberValue((int)value); break;
+}
+}
+private static readonly global::System.Text.Json.JsonEncodedText E0_0 = global::System.Text.Json.JsonEncodedText.Encode("WEB_SOCKET_MESSAGE_TYPE_UNSPECIFIED");
+private static readonly global::System.Text.Json.JsonEncodedText E0_1 = global::System.Text.Json.JsonEncodedText.Encode("WEB_SOCKET_MESSAGE_TYPE_TEXT");
+private static readonly global::System.Text.Json.JsonEncodedText E0_2 = global::System.Text.Json.JsonEncodedText.Encode("WEB_SOCKET_MESSAGE_TYPE_BINARY");
+internal static bool ReadEnum0(ref global::System.Text.Json.Utf8JsonReader reader, out global::Connectrpc.Conformance.V1.WebSocketMessageType value)
+{
+if (reader.TokenType != global::System.Text.Json.JsonTokenType.String)
+{
+value = (global::Connectrpc.Conformance.V1.WebSocketMessageType)global::ConnectNet.ConnectJson.ReadInt32(ref reader);
+return true;
+}
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, E0_0)) { value = (global::Connectrpc.Conformance.V1.WebSocketMessageType)0; return true; }
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, E0_1)) { value = (global::Connectrpc.Conformance.V1.WebSocketMessageType)1; return true; }
+if (global::ConnectNet.ConnectJson.TextEquals(ref reader, E0_2)) { value = (global::Connectrpc.Conformance.V1.WebSocketMessageType)2; return true; }
+value = default;
+return false;
+}
 }
 }
 }

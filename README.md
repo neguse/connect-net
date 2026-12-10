@@ -536,7 +536,7 @@ Internal design and design decisions are documented in [docs/design.md](docs/des
 
 ## Conformance
 
-connect-net passes **100%** of the [connectrpc/conformance](https://github.com/connectrpc/conformance) suite (v1.0.5) in both client and server modes.
+connect-net passes **100%** of the [connectrpc/conformance](https://github.com/connectrpc/conformance) suite (v1.0.8) in both client and server modes.
 
 `ConnectNet.Validation` passes every case of the pinned [protovalidate](https://github.com/bufbuild/protovalidate)
 conformance suite (2,872 cases, strict error and message comparison) and every required file of the
