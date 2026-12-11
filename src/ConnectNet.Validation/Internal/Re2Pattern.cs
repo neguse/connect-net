@@ -43,13 +43,21 @@ internal static class Re2Pattern
     // the ends of the input counting as non-word.
     private const string WordBoundary =
         "(?:(?<![0-9A-Za-z_])(?=[0-9A-Za-z_])|(?<=[0-9A-Za-z_])(?![0-9A-Za-z_]))";
+    // Between the two halves of a surrogate pair there is no position to RE2, so \B, which
+    // would hold there, is kept from it: what follows is not a low surrogate.
     private const string NonWordBoundary =
-        "(?:(?<![0-9A-Za-z_])(?![0-9A-Za-z_])|(?<=[0-9A-Za-z_])(?=[0-9A-Za-z_]))";
+        @"(?:(?<![0-9A-Za-z_])(?![0-9A-Za-z_\uDC00-\uDFFF])|(?<=[0-9A-Za-z_])(?=[0-9A-Za-z_]))";
 
     // RE2 matches code points; .NET matches UTF-16 code units. A single-character construct
     // that can match a supplementary character (`.`, a negated class) is therefore emitted as
     // an alternation of a whole surrogate pair and one character that is not a surrogate, so
-    // `^.{3}$` counts emoji the way RE2 does and a quantifier can never split a pair.
+    // `^.{3}$` counts emoji the way RE2 does and a quantifier can never split a pair. A
+    // supplementary character written in the pattern is emitted as its pair in a group, for
+    // the same reason.
+    //
+    // A Unicode category is the one .NET has for code units. No supplementary character is
+    // in a category of letters, marks, numbers, punctuation, symbols or separators there, so
+    // `\p{L}` matches none of them and `\P{L}` every one.
     private const string SurrogatePair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
     private const string Surrogates = @"\uD800-\uDFFF";
 
@@ -197,6 +205,12 @@ internal static class Re2Pattern
                         _i++;
                         break;
                     default:
+                        if (char.IsSurrogatePair(_p, _i))
+                        {
+                            AppendCodePoint(char.ConvertToUtf32(_p, _i), inClass: false);
+                            _i += 2;
+                            break;
+                        }
                         _sb.Append(c);
                         _i++;
                         break;
@@ -416,19 +430,26 @@ internal static class Re2Pattern
             // at Regex construction (fail closed).
             if (_i + 2 >= _p.Length)
                 throw new ArgumentException(@"malformed \p escape");
+            var end = _i + 3;
             if (_p[_i + 2] == '{')
             {
                 var close = _p.IndexOf('}', _i + 3);
                 if (close < 0)
                     throw new ArgumentException(@"unterminated \p{...} escape");
-                _sb.Append(_p, _i, close - _i + 1);
-                _i = close + 1;
+                end = close + 1;
+            }
+            if (_p[_i + 1] == 'P')
+            {
+                // The complement of a category includes every supplementary character; see
+                // SurrogatePair.
+                _sb.Append("(?:").Append(SurrogatePair).Append("|[^").Append(Surrogates)
+                    .Append(@"\p").Append(_p, _i + 2, end - (_i + 2)).Append("])");
             }
             else
             {
-                _sb.Append(_p, _i, 3);
-                _i += 3;
+                _sb.Append(_p, _i, end - _i);
             }
+            _i = end;
         }
 
         private void AppendQuoted()
@@ -442,6 +463,12 @@ internal static class Re2Pattern
                     j += 2;
                     _i = j;
                     return;
+                }
+                if (char.IsSurrogatePair(_p, j))
+                {
+                    AppendCodePoint(char.ConvertToUtf32(_p, j), inClass: false);
+                    j += 2;
+                    continue;
                 }
                 AppendLiteralChar(_p[j]);
                 j++;
@@ -598,7 +625,6 @@ internal static class Re2Pattern
                 case 'w': _sb.Append(Word); _i += 2; return;
                 case 's': _sb.Append(Space); _i += 2; return;
                 case 'p':
-                case 'P':
                     AppendUnicodeClass();
                     return;
                 default:
@@ -619,6 +645,8 @@ internal static class Re2Pattern
             var c = _p[_i];
             if (c != '\\')
             {
+                if (char.IsSurrogatePair(_p, _i))
+                    throw new ArgumentException("a code point above U+FFFF cannot be a .NET character-class member");
                 _i++;
                 return (c, EscapeClassMember(c));
             }
