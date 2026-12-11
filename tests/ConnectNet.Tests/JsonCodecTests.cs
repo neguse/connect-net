@@ -97,6 +97,20 @@ public class JsonCodecTests
         Assert.Equal("a", ((Any)codec.Deserialize(json, Any.Parser)).Unpack<HelloRequest>().Name);
     }
 
+    [Fact]
+    public void AnyOfATypeTheRegistryDoesNotHold_IsAFormatError()
+    {
+        var json = Utf8("{\"@type\":\"type.googleapis.com/not.Registered\",\"name\":\"a\"}");
+
+        Assert.Throws<FormatException>(() => _codec.Deserialize<Any>(json));
+        Assert.Throws<FormatException>(() => _codec.Deserialize(json, Any.Parser));
+
+        // A message with generated JSON code reports it the same way.
+        var inAField = Utf8("{\"any\":{\"@type\":\"type.googleapis.com/not.Registered\",\"name\":\"a\"}}");
+        Assert.Throws<FormatException>(() => _codec.Deserialize<WellKnown>(inAField));
+        Assert.Throws<FormatException>(() => _codec.Deserialize(inAField, WellKnown.Parser));
+    }
+
     public static TheoryData<byte[]> InvalidUtf8 => new()
     {
         new byte[] { 0xFF },

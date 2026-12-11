@@ -89,7 +89,7 @@ public class JsonCodec : ICodec
             return message;
         }
         // Without generated code, JsonParser.Parse takes a string, which costs a UTF-16 conversion.
-        return _parser.Parse<T>(DecodeText(data.Span));
+        return (T)ParseText(DecodeText(data.Span), message.Descriptor);
     }
 
     public IMessage Deserialize(ReadOnlyMemory<byte> data, MessageParser parser)
@@ -102,7 +102,24 @@ public class JsonCodec : ICodec
         }
         // The codec's own parser, not MessageParser.ParseJson: that one parses under
         // Google.Protobuf's defaults, without this codec's recursion limit and type registry.
-        return _parser.Parse(DecodeText(data.Span), message.Descriptor);
+        return ParseText(DecodeText(data.Span), message.Descriptor);
+    }
+
+    /// <summary>
+    /// Google.Protobuf's parser, for a message without generated JSON code. It reports an
+    /// <c>Any</c> of a type the registry does not hold as an invalid operation; that is
+    /// malformed input, as it is to the generated readers.
+    /// </summary>
+    private IMessage ParseText(string json, MessageDescriptor descriptor)
+    {
+        try
+        {
+            return _parser.Parse(json, descriptor);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new FormatException(ex.Message, ex);
+        }
     }
 
     /// <summary>
