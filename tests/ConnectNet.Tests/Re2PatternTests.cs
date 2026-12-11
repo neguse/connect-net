@@ -244,6 +244,9 @@ public class Re2PatternTests
     [InlineData("(?:|a?|b)+?c", "a", false)]
     [InlineData("(?:(?:c|)+?b){2}a", "bba", true)]
     [InlineData("z(?:|(?:0A)+?)+?", "z0_", true)]
+    [InlineData("^(?:|a+?)+?$", "", true)]
+    [InlineData("^(?:|a+?){2}?$", "", true)]
+    [InlineData("^(?:|a+?)+?$", "b", false)]
     [InlineData(@"^(\+([0-9]{1,6})|([0-9]{1,6}))?(\-)?(\d){1,4}?(\-)?(\d){7,8}(\-)?(\d){1,4}?$\b", "-98357004423319495", false)]
     [InlineData(@"^(\+([0-9]{1,6})|([0-9]{1,6}))?(\-)?(\d){1,4}?(\-)?(\d){7,8}(\-)?(\d){1,4}?$\b", "-9835700442331949", true)]
     public void LazyLoop_IsAnsweredAsRe2Answers(string pattern, string value, bool expected)
