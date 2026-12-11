@@ -325,6 +325,83 @@ public class WebSocketServerTests : IAsyncLifetime
         Assert.Equal(TimeSpan.FromSeconds(30), _greeter.LastTimeout);
     }
 
+    [Theory]
+    [InlineData("Chat")]
+    [InlineData("CollectHellos")]
+    public async Task ClientThatStopsSending_FailsTheRpcAfterTheIdleTimeout(string procedure)
+    {
+        await using var app = await StartAsync(o =>
+        {
+            o.WebSocket.Enabled = true;
+            o.StreamIdleTimeoutMs = 300;
+        });
+        using var socket = await ConnectAsync(procedure, port: new Uri(app.Urls.First()).Port);
+
+        // No timeout in the handshake, and no C: nothing else ends this RPC.
+        await SendTextAsync(socket, "M[]");
+        await SendTextAsync(socket, "B{\"name\":\"one\"}");
+        if (procedure == "Chat")
+        {
+            Assert.Equal("M[]", await ReceiveTextAsync(socket));
+            Assert.Equal("Echo: one", BodyMessage(await ReceiveTextAsync(socket)));
+        }
+        else
+        {
+            Assert.Equal("M[]", await ReceiveTextAsync(socket));
+        }
+
+        var end = EndStream(await ReceiveTextAsync(socket)).GetProperty("error");
+        Assert.Equal("deadline_exceeded", end.GetProperty("code").GetString());
+        Assert.Equal("stream idle timeout exceeded (300 ms)", end.GetProperty("message").GetString());
+        Assert.Equal(WebSocketCloseStatus.NormalClosure, await ReceiveCloseAsync(socket));
+    }
+
+    [Fact]
+    public async Task ClientThatKeepsSending_OutlastsTheIdleTimeout()
+    {
+        await using var app = await StartAsync(o =>
+        {
+            o.WebSocket.Enabled = true;
+            o.StreamIdleTimeoutMs = 400;
+        });
+        using var socket = await ConnectAsync("Chat", port: new Uri(app.Urls.First()).Port);
+
+        await SendTextAsync(socket, "M[]");
+        for (int i = 0; i < 8; i++)
+        {
+            await SendTextAsync(socket, "B{\"name\":\"" + i + "\"}");
+            if (i == 0)
+                Assert.Equal("M[]", await ReceiveTextAsync(socket));
+            Assert.Equal("Echo: " + i, BodyMessage(await ReceiveTextAsync(socket)));
+            await Task.Delay(100);
+        }
+
+        await SendTextAsync(socket, "C");
+        Assert.Null(ErrorCode(await ReceiveTextAsync(socket)));
+    }
+
+    [Fact]
+    public async Task ClientThatEndedItsStream_IsNotIdle()
+    {
+        await using var app = await StartAsync(o =>
+        {
+            o.WebSocket.Enabled = true;
+            o.StreamIdleTimeoutMs = 200;
+        });
+        _greeter.HoldResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var socket = await ConnectAsync("CollectHellos", port: new Uri(app.Urls.First()).Port);
+
+        await SendTextAsync(socket, "M[]");
+        await SendTextAsync(socket, "B{\"name\":\"one\"}");
+        await SendTextAsync(socket, "C");
+        await Task.Delay(600);
+        _greeter.HoldResponse.SetResult();
+
+        Assert.Equal("M[]", await ReceiveTextAsync(socket));
+        Assert.Equal("one", BodyMessage(await ReceiveTextAsync(socket)));
+        Assert.Null(ErrorCode(await ReceiveTextAsync(socket)));
+    }
+
     [Fact]
     public async Task ClientClose_BeforeTheEndOfTheStream_CancelsTheRpc()
     {

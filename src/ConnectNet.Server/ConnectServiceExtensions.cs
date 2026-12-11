@@ -28,7 +28,8 @@ public class ConnectServerOptions
 
     /// <summary>
     /// Maximum time (in milliseconds) the server will wait between two consecutive envelopes
-    /// on a streaming request before aborting the call with DeadlineExceeded. Defaults to
+    /// on a streaming request, or two request messages on a WebSocket, before aborting the
+    /// call with DeadlineExceeded. Defaults to
     /// <c>0</c> (no per-message idle bound), matching grpc-go / grpc-java defaults that rely
     /// on the transport layer (HTTP/2 PING, TCP keep-alive, Kestrel MinRequestBodyDataRate)
     /// for liveness. Set this to a positive value to defend against slow-loris style
