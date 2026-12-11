@@ -96,13 +96,7 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
             httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
         }
 
-        if (_options?.Headers != null)
-        {
-            foreach (var header in _options.Headers)
-            {
-                httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
+        HttpRequestMetadata.AddTo(httpRequest.Headers, _options?.Headers);
 
         using var httpResponse = await _httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, _ct).ConfigureAwait(false);
 

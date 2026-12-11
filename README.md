@@ -472,6 +472,10 @@ public override Task<HelloResponse> SayHello(HelloRequest request, ConnectContex
 }
 ```
 
+A request header name must be an HTTP token, and a value may hold only tab, space and
+visible ASCII. The client fails a call with any other name or value as `invalid_argument`
+and sends nothing; encode other data first, for example as base64.
+
 ### Error Handling
 
 Errors use the Connect protocol's error model with typed error codes.
