@@ -501,6 +501,8 @@ catch (ConnectException ex)
 }
 ```
 
+On the client, whatever the server or the network does to a call surfaces as a `ConnectException`: the error the server returned, `deadline_exceeded` when the call's timeout passes, `canceled` when its token is canceled, `unavailable` when the request fails or the connection ends part way through the response, and `invalid_argument` when a response message does not decode.
+
 ## Validation
 
 connect-net includes built-in support for [protovalidate](https://github.com/bufbuild/protovalidate) — validate protobuf messages using constraints defined in `.proto` files.
