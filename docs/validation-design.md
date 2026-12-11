@@ -79,6 +79,9 @@ The items of a repeated field and the values of a map field are converted when a
 rule reads them. A rule that reads none of them, such as an element count, does not
 depend on what they hold. An `Any` whose type the registry does not have has no CEL
 value; reading it is an evaluation failure.
+A message value converts a field the first time a rule selects it and keeps the
+result, so a rule that selects one field for every item of the message, as
+`this.counts.all(k, this.counts[k] > 0)` does, converts it once.
 
 ## Resource limits
 

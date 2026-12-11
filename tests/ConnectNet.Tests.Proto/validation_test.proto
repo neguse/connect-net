@@ -380,3 +380,32 @@ message AnyElementsTestMessage {
     expression: "this.all(k, this[k].name != '')"
   }];
 }
+
+// --- fields selected again inside a comprehension ---
+message ReselectedFieldsTestMessage {
+  repeated int32 values = 1;
+  map<string, int32> counts = 2;
+  bytes data = 3;
+  google.protobuf.Any payload = 4;
+  repeated string names = 5;
+  option (buf.validate.message).cel = {
+    id: "values.below_count"
+    expression: "this.values.all(v, v <= this.values.size())"
+  };
+  option (buf.validate.message).cel = {
+    id: "values.first_is_least"
+    expression: "this.values.all(v, v >= this.values[0])"
+  };
+  option (buf.validate.message).cel = {
+    id: "counts.positive"
+    expression: "this.counts.all(k, this.counts[k] > 0)"
+  };
+  option (buf.validate.message).cel = {
+    id: "names.fit_data"
+    expression: "this.names.all(n, n.size() <= this.data.size())"
+  };
+  option (buf.validate.message).cel = {
+    id: "names.not_payload"
+    expression: "this.names.all(n, !has(this.payload) || n != this.payload.name)"
+  };
+}
