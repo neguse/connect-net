@@ -53,7 +53,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
         _ct = _scope.Token;
     }
 
-    public override async Task SendAsync(TReq message)
+    private protected override async Task SendCoreAsync(TReq message)
     {
         try
         {
@@ -157,7 +157,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
         }
     }
 
-    public override void CloseSend()
+    private protected override void CloseSendCore()
     {
         _streamingContent.Complete();
     }
