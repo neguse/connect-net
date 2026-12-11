@@ -6,7 +6,11 @@ using ConnectNet.Validation.Cel.Checker;
 
 namespace ConnectNet.Validation.Cel.Runtime;
 
-/// <summary>The strings extension at runtime, with code point (not UTF-16) indexing.</summary>
+/// <summary>
+/// The strings extension at runtime, with code point (not UTF-16) indexing. Each function
+/// charges the budget for the text it reads before reading it and does work linear in that
+/// charge; one whose result can outgrow what it read charges the result as it is built.
+/// </summary>
 internal static class StringsExtension
 {
     public static FunctionRegistry AddTo(FunctionRegistry registry)
@@ -14,8 +18,8 @@ internal static class StringsExtension
         registry.Add(new DelegateFunction(FunctionNames.CharAt, CharAt));
         registry.Add(new DelegateFunction(FunctionNames.IndexOf, IndexOf));
         registry.Add(new DelegateFunction(FunctionNames.LastIndexOf, LastIndexOf));
-        registry.Add(new DelegateFunction(FunctionNames.LowerAscii, (ctx, a) => AsciiCase(FunctionNames.LowerAscii, a, false)));
-        registry.Add(new DelegateFunction(FunctionNames.UpperAscii, (ctx, a) => AsciiCase(FunctionNames.UpperAscii, a, true)));
+        registry.Add(new DelegateFunction(FunctionNames.LowerAscii, (ctx, a) => AsciiCase(ctx, FunctionNames.LowerAscii, a, false)));
+        registry.Add(new DelegateFunction(FunctionNames.UpperAscii, (ctx, a) => AsciiCase(ctx, FunctionNames.UpperAscii, a, true)));
         registry.Add(new DelegateFunction(FunctionNames.Replace, Replace));
         registry.Add(new DelegateFunction(FunctionNames.Split, Split));
         registry.Add(new DelegateFunction(FunctionNames.Substring, Substring));
@@ -31,6 +35,7 @@ internal static class StringsExtension
     {
         if (a.Length != 2 || a[0] is not StringValue s || a[1] is not IntValue i)
             return ErrorValue.NoSuchOverload(FunctionNames.CharAt, a);
+        ctx.Consume(s.Value.Length);
         var cps = CodePoints.Of(s.Value);
         if (i.Value < 0 || i.Value > cps.Length)
             return new ErrorValue("index out of range: " + i.Value);
@@ -47,8 +52,8 @@ internal static class StringsExtension
         long offset = a.Length == 3 ? ((IntValue)a[2]).Value : 0;
         if (offset < 0)
             return new ErrorValue("index out of range: " + offset);
+        ctx.Consume(s.Value.Length + sub.Value.Length);
         var runes = CodePoints.Of(s.Value);
-        ctx.Consume(runes.Length);
         if (offset > runes.Length)
             return new ErrorValue("index out of range: " + offset);
         if (sub.Value.Length == 0)
@@ -56,12 +61,7 @@ internal static class StringsExtension
         var subrunes = CodePoints.Of(sub.Value);
         if (offset >= runes.Length)
             return IntValue.Of(-1);
-        for (int i = (int)offset; i < runes.Length - (subrunes.Length - 1); i++)
-        {
-            if (MatchesAt(runes, subrunes, i))
-                return IntValue.Of(i);
-        }
-        return IntValue.Of(-1);
+        return IntValue.Of(new LinearSearch<int>(subrunes).IndexIn(runes, (int)offset));
     }
 
     private static CelValue LastIndexOf(EvalContext ctx, CelValue[] a)
@@ -69,8 +69,8 @@ internal static class StringsExtension
         if (a.Length < 2 || a.Length > 3 || a[0] is not StringValue s || a[1] is not StringValue sub
             || (a.Length == 3 && a[2] is not IntValue))
             return ErrorValue.NoSuchOverload(FunctionNames.LastIndexOf, a);
+        ctx.Consume(s.Value.Length + sub.Value.Length);
         var runes = CodePoints.Of(s.Value);
-        ctx.Consume(runes.Length);
         long offset;
         if (a.Length == 3)
         {
@@ -91,31 +91,22 @@ internal static class StringsExtension
         var subrunes = CodePoints.Of(sub.Value);
         if (offset >= runes.Length)
             return IntValue.Of(-1);
-        int off = (int)offset;
-        if (off > runes.Length - subrunes.Length)
-            off = runes.Length - subrunes.Length;
-        for (int i = off; i >= 0; i--)
-        {
-            if (MatchesAt(runes, subrunes, i))
-                return IntValue.Of(i);
-        }
-        return IntValue.Of(-1);
+        int last = runes.Length - subrunes.Length; // where the last possible occurrence starts
+        int off = Math.Min((int)offset, last);
+        if (off < 0)
+            return IntValue.Of(-1);
+        // The last occurrence starting at or before off is the first one in the reversed text.
+        Array.Reverse(runes);
+        Array.Reverse(subrunes);
+        int found = new LinearSearch<int>(subrunes).IndexIn(runes, last - off);
+        return IntValue.Of(found < 0 ? -1 : last - found);
     }
 
-    private static bool MatchesAt(int[] runes, int[] sub, int at)
-    {
-        if (at + sub.Length > runes.Length) return false;
-        for (int j = 0; j < sub.Length; j++)
-        {
-            if (runes[at + j] != sub[j]) return false;
-        }
-        return true;
-    }
-
-    private static CelValue AsciiCase(string name, CelValue[] a, bool upper)
+    private static CelValue AsciiCase(EvalContext ctx, string name, CelValue[] a, bool upper)
     {
         if (a.Length != 1 || a[0] is not StringValue s)
             return ErrorValue.NoSuchOverload(name, a);
+        ctx.Consume(s.Value.Length);
         var chars = s.Value.ToCharArray();
         for (int i = 0; i < chars.Length; i++)
         {
@@ -132,24 +123,29 @@ internal static class StringsExtension
             || a[2] is not StringValue newS || (a.Length == 4 && a[3] is not IntValue))
             return ErrorValue.NoSuchOverload(FunctionNames.Replace, a);
         long n = a.Length == 4 ? ((IntValue)a[3]).Value : -1;
-        ctx.Consume(s.Value.Length);
-        return StringValue.Of(GoReplace(s.Value, oldS.Value, newS.Value, n));
+        ctx.Consume(s.Value.Length + oldS.Value.Length);
+        return StringValue.Of(GoReplace(ctx, s.Value, oldS.Value, newS.Value, n));
     }
 
-    /// <summary>Go's <c>strings.Replace</c>: at most n replacements (all when negative); an empty old string matches at every code point boundary.</summary>
-    internal static string GoReplace(string s, string oldS, string newS, long n)
+    /// <summary>
+    /// Go's <c>strings.Replace</c>: at most n replacements (all when negative); an empty old
+    /// string matches at every code point boundary. Each replacement written is charged.
+    /// </summary>
+    private static string GoReplace(EvalContext ctx, string s, string oldS, string newS, long n)
     {
         if (oldS == newS || n == 0)
             return s;
+        var sb = new StringBuilder();
+        long count = 0;
         if (oldS.Length > 0)
         {
-            var sb = new StringBuilder();
+            var search = new LinearSearch<char>(oldS.AsMemory());
             int start = 0;
-            long count = 0;
             while (n < 0 || count < n)
             {
-                int idx = s.IndexOf(oldS, start, StringComparison.Ordinal);
+                int idx = search.IndexIn(s, start);
                 if (idx < 0) break;
+                ctx.Consume(newS.Length);
                 sb.Append(s, start, idx - start).Append(newS);
                 start = idx + oldS.Length;
                 count++;
@@ -157,34 +153,22 @@ internal static class StringsExtension
             sb.Append(s, start, s.Length - start);
             return sb.ToString();
         }
-        else
+
+        // Empty match at the start and after each code point, up to n times.
+        int i = 0;
+        while (true)
         {
-            // Empty match at the start and after each code point, up to n times.
-            var sb = new StringBuilder();
-            int i = 0;
-            long count = 0;
             if (n < 0 || count < n)
             {
+                ctx.Consume(newS.Length);
                 sb.Append(newS);
                 count++;
             }
-            while (i < s.Length)
-            {
-                int start = i;
-                CodePoints.Next(s, ref i);
-                sb.Append(s, start, i - start);
-                if ((n < 0 || count < n) && i < s.Length)
-                {
-                    sb.Append(newS);
-                    count++;
-                }
-                else if ((n < 0 || count < n) && i == s.Length)
-                {
-                    sb.Append(newS);
-                    count++;
-                }
-            }
-            return sb.ToString();
+            if (i == s.Length)
+                return sb.ToString();
+            int from = i;
+            CodePoints.Next(s, ref i);
+            sb.Append(s, from, i - from);
         }
     }
 
@@ -194,7 +178,7 @@ internal static class StringsExtension
             || (a.Length == 3 && a[2] is not IntValue))
             return ErrorValue.NoSuchOverload(FunctionNames.Split, a);
         long n = a.Length == 3 ? ((IntValue)a[2]).Value : -1;
-        ctx.Consume(s.Value.Length);
+        ctx.Consume(s.Value.Length + sep.Value.Length);
         var parts = GoSplitN(s.Value, sep.Value, n);
         var values = new CelValue[parts.Count];
         for (int i = 0; i < values.Length; i++) values[i] = StringValue.Of(parts[i]);
@@ -224,10 +208,11 @@ internal static class StringsExtension
             }
             return result;
         }
+        var search = new LinearSearch<char>(sep.AsMemory());
         int pos = 0;
         while (n < 0 || result.Count < n - 1)
         {
-            int idx = s.IndexOf(sep, pos, StringComparison.Ordinal);
+            int idx = search.IndexIn(s, pos);
             if (idx < 0) break;
             result.Add(s.Substring(pos, idx - pos));
             pos = idx + sep.Length;
@@ -241,8 +226,8 @@ internal static class StringsExtension
         if (a.Length < 2 || a.Length > 3 || a[0] is not StringValue s || a[1] is not IntValue start
             || (a.Length == 3 && a[2] is not IntValue))
             return ErrorValue.NoSuchOverload(FunctionNames.Substring, a);
+        ctx.Consume(s.Value.Length);
         var runes = CodePoints.Of(s.Value);
-        ctx.Consume(runes.Length);
         long begin = start.Value;
         long end = a.Length == 3 ? ((IntValue)a[2]).Value : runes.Length;
         if (a.Length == 3 && begin > end)
@@ -258,6 +243,7 @@ internal static class StringsExtension
     {
         if (a.Length != 1 || a[0] is not StringValue s)
             return ErrorValue.NoSuchOverload(FunctionNames.Trim, a);
+        ctx.Consume(s.Value.Length);
         return StringValue.Of(GoTrimSpace(s.Value));
     }
 
@@ -284,6 +270,7 @@ internal static class StringsExtension
     {
         if (a.Length != 1 || a[0] is not StringValue s)
             return ErrorValue.NoSuchOverload(FunctionNames.StringsQuote, a);
+        ctx.Consume(s.Value.Length);
         var sb = new StringBuilder(s.Value.Length + 2).Append('"');
         foreach (var c in Sanitize(s.Value))
         {
@@ -342,10 +329,14 @@ internal static class StringsExtension
         {
             if (list[i] is not StringValue s)
                 return ErrorValue.NoSuchOverload(FunctionNames.Join, a);
-            if (i > 0) sb.Append(sep);
+            if (i > 0)
+            {
+                ctx.Consume(sep.Length);
+                sb.Append(sep);
+            }
+            ctx.Consume(s.Value.Length);
             sb.Append(s.Value);
         }
-        ctx.Consume(sb.Length);
         return StringValue.Of(sb.ToString());
     }
 
@@ -353,6 +344,7 @@ internal static class StringsExtension
     {
         if (a.Length != 1 || a[0] is not StringValue s)
             return ErrorValue.NoSuchOverload(FunctionNames.Reverse, a);
+        ctx.Consume(s.Value.Length);
         var cps = CodePoints.Of(s.Value);
         Array.Reverse(cps);
         return StringValue.Of(CodePoints.ToString(cps, 0, cps.Length));
@@ -365,17 +357,21 @@ internal static class StringsExtension
         if (a.Length != 2 || a[0] is not StringValue format || a[1] is not ListValue args)
             return ErrorValue.NoSuchOverload(FunctionNames.Format, a);
         ctx.Consume(format.Value.Length + args.Count);
-        var result = StringFormatter.Format(format.Value, args.Elements, out var error);
+        var result = StringFormatter.Format(ctx, format.Value, args.Elements, out var error);
         return error != null ? error : StringValue.Of(result!);
     }
 }
 
-/// <summary>The <c>string.format</c> clause grammar and renderers of the strings extension.</summary>
+/// <summary>
+/// The <c>string.format</c> clause grammar and renderers of the strings extension. The text
+/// each clause and each list or map element renders is charged before it is appended, and a
+/// precision is charged before the digits it asks for are produced.
+/// </summary>
 internal static class StringFormatter
 {
     private const int DefaultPrecision = 6;
 
-    public static string? Format(string format, IReadOnlyList<CelValue> args, out ErrorValue? error)
+    public static string? Format(EvalContext ctx, string format, IReadOnlyList<CelValue> args, out ErrorValue? error)
     {
         error = null;
         var sb = new StringBuilder();
@@ -424,12 +420,13 @@ internal static class StringFormatter
                     return null;
                 }
                 precision = p;
+                ctx.Consume(p);
             }
             char clause = format[i++];
             var arg = args[argIndex++];
             string? rendered = clause switch
             {
-                's' => RenderString(arg, out error),
+                's' => RenderString(ctx, arg, out error),
                 'd' => RenderDecimal(arg, out error),
                 'f' => RenderFixed(arg, precision ?? DefaultPrecision, out error),
                 'e' => RenderScientific(arg, precision ?? DefaultPrecision, out error),
@@ -449,20 +446,21 @@ internal static class StringFormatter
                 error = new ErrorValue("could not parse formatting clause: unrecognized formatting clause \"" + clause + "\"");
                 return null;
             }
+            ctx.Consume(rendered.Length);
             sb.Append(rendered);
         }
         return sb.ToString();
     }
 
-    private static string? RenderString(CelValue arg, out ErrorValue? error)
+    private static string? RenderString(EvalContext ctx, CelValue arg, out ErrorValue? error)
     {
         error = null;
         switch (arg)
         {
             case ListValue list:
-                return RenderList(list, out error);
+                return RenderList(ctx, list, out error);
             case MapValue map:
-                return RenderMap(map, out error);
+                return RenderMap(ctx, map, out error);
             case NullValue:
                 return "null";
             case DoubleValue d:
@@ -486,21 +484,22 @@ internal static class StringFormatter
         return null;
     }
 
-    private static string? RenderList(ListValue list, out ErrorValue? error)
+    private static string? RenderList(EvalContext ctx, ListValue list, out ErrorValue? error)
     {
         error = null;
         var sb = new StringBuilder("[");
         for (int i = 0; i < list.Count; i++)
         {
             if (i > 0) sb.Append(", ");
-            var s = RenderElement(list[i], out error);
+            var s = RenderElement(ctx, list[i], out error);
             if (error != null) return null;
+            ctx.Consume(s!.Length);
             sb.Append(s);
         }
         return sb.Append(']').ToString();
     }
 
-    private static string? RenderMap(MapValue map, out ErrorValue? error)
+    private static string? RenderMap(EvalContext ctx, MapValue map, out ErrorValue? error)
     {
         error = null;
         var pairs = new List<(string Key, string Value)>(map.Count);
@@ -520,9 +519,10 @@ internal static class StringFormatter
                     return null;
             }
             if (error != null) return null;
-            var value = RenderElement(entry.Value, out error);
+            var value = RenderElement(ctx, entry.Value, out error);
             if (error != null) return null;
-            pairs.Add((key!, value!));
+            ctx.Consume(key!.Length + value!.Length);
+            pairs.Add((key, value));
         }
         pairs.Sort((x, y) => string.CompareOrdinal(x.Key, y.Key));
         var sb = new StringBuilder("{");
@@ -534,7 +534,7 @@ internal static class StringFormatter
         return sb.Append('}').ToString();
     }
 
-    private static string? RenderElement(CelValue v, out ErrorValue? error)
+    private static string? RenderElement(EvalContext ctx, CelValue v, out ErrorValue? error)
     {
         error = null;
         switch (v)
@@ -544,11 +544,11 @@ internal static class StringFormatter
             case DoubleValue d:
                 return FormatSpecial(d.Value) ?? GoFormat.FormatDoubleG(d.Value);
             case StringValue or BytesValue or BoolValue or NullValue or TypeValue or TimestampValue or DurationValue:
-                return RenderString(v, out error);
+                return RenderString(ctx, v, out error);
             case ListValue l:
-                return RenderList(l, out error);
+                return RenderList(ctx, l, out error);
             case MapValue m:
-                return RenderMap(m, out error);
+                return RenderMap(ctx, m, out error);
             default:
                 error = new ErrorValue("no formatting function for " + v.TypeName);
                 return null;

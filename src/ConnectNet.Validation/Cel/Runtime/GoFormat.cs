@@ -262,25 +262,23 @@ internal static class GoFormat
     public static bool TryParseDuration(string s, out long nanoseconds)
     {
         nanoseconds = 0;
-        var orig = s;
+        int i = 0;
         bool negative = false;
         if (s.Length > 0 && (s[0] == '-' || s[0] == '+'))
         {
             negative = s[0] == '-';
-            s = s.Substring(1);
+            i = 1;
         }
-        if (s == "0")
+        if (s.Length - i == 1 && s[i] == '0')
             return true;
-        if (s.Length == 0)
+        if (i == s.Length)
             return false;
 
         ulong total = 0;
-        while (s.Length > 0)
+        while (i < s.Length)
         {
             // integer part
             ulong v = 0;
-            int pl = s.Length;
-            int i = 0;
             bool hasInt = false;
             while (i < s.Length && char.IsAsciiDigit(s[i]))
             {
@@ -312,9 +310,7 @@ internal static class GoFormat
             // unit
             int ustart = i;
             while (i < s.Length && s[i] != '.' && !char.IsAsciiDigit(s[i])) i++;
-            var unit = s.Substring(ustart, i - ustart);
-            if (unit.Length == 0) return false;
-            ulong unitNanos = unit switch
+            ulong unitNanos = s.AsSpan(ustart, i - ustart) switch
             {
                 "ns" => 1,
                 "us" or "µs" or "μs" => 1_000,
@@ -334,8 +330,6 @@ internal static class GoFormat
             }
             total += part;
             if (total > 1UL << 63) return false;
-            s = s.Substring(i);
-            _ = pl;
         }
         if (negative)
         {

@@ -101,7 +101,9 @@ evaluation and marks the result truncated; the interceptor emits its truncation
 marker. Truncation happens before constructing an unbounded diagnostic string.
 
 One validation-wide budget covers CEL operations, comprehension iterations,
-collection traversal, and produced collection/string/byte values. Nested rules
+collection traversal, the strings and bytes a function reads, and produced
+collection/string/byte values. A function's work is linear in what it is
+charged, so repeating a call cannot outrun the budget. Nested rules
 and repeated elements cannot reset it. Evaluation has a finite default budget and
 supports cancellation. Budget exhaustion is an evaluation failure and never a
 successful or partially successful validation. Parsing and checking also bound

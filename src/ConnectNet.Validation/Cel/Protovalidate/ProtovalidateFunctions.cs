@@ -60,13 +60,13 @@ internal static class ProtovalidateFunctions
             }));
 
         yield return (new FunctionDecl("isHostname").AddMemberOverload("string_is_hostname_bool", b, s),
-            new DelegateFunction("isHostname", (ctx, a) => StringCheck("isHostname", a, StringRules.IsHostname)));
+            new DelegateFunction("isHostname", (ctx, a) => StringCheck(ctx, "isHostname", a, StringRules.IsHostname)));
         yield return (new FunctionDecl("isEmail").AddMemberOverload("string_is_email_bool", b, s),
-            new DelegateFunction("isEmail", (ctx, a) => StringCheck("isEmail", a, StringRules.IsEmail)));
+            new DelegateFunction("isEmail", (ctx, a) => StringCheck(ctx, "isEmail", a, StringRules.IsEmail)));
         yield return (new FunctionDecl("isUri").AddMemberOverload("string_is_uri_bool", b, s),
-            new DelegateFunction("isUri", (ctx, a) => StringCheck("isUri", a, StringRules.IsUri)));
+            new DelegateFunction("isUri", (ctx, a) => StringCheck(ctx, "isUri", a, StringRules.IsUri)));
         yield return (new FunctionDecl("isUriRef").AddMemberOverload("string_is_uri_ref_bool", b, s),
-            new DelegateFunction("isUriRef", (ctx, a) => StringCheck("isUriRef", a, StringRules.IsUriRef)));
+            new DelegateFunction("isUriRef", (ctx, a) => StringCheck(ctx, "isUriRef", a, StringRules.IsUriRef)));
 
         yield return (new FunctionDecl("isIp")
                 .AddMemberOverload("string_is_ip_bool", b, s)
@@ -118,21 +118,45 @@ internal static class ProtovalidateFunctions
                 return ErrorValue.NoSuchOverload("isHostAndPort", a);
             }));
 
-        // Bytes overloads of the standard string tests. The runtime functions already accept
-        // bytes; only the declarations are added here.
+        // Bytes overloads of the standard string tests, charged and bounded as those are.
         yield return (new FunctionDecl(FunctionNames.Contains).AddMemberOverload("contains_bytes", b, CelType.Bytes, CelType.Bytes),
-            new BytesTestFunction(FunctionNames.Contains, (x, y) => x.AsSpan().IndexOf(y) >= 0));
+            OrBytes(FunctionNames.Contains, StandardFunctions.Contains, (ctx, x, y) =>
+            {
+                ctx.Consume(x.Length + y.Length);
+                return new LinearSearch<byte>(y).IndexIn(x, 0) >= 0;
+            }));
         yield return (new FunctionDecl(FunctionNames.StartsWith).AddMemberOverload("starts_with_bytes", b, CelType.Bytes, CelType.Bytes),
-            new BytesTestFunction(FunctionNames.StartsWith, (x, y) => x.AsSpan().StartsWith(y)));
+            OrBytes(FunctionNames.StartsWith, StandardFunctions.StartsWith, (ctx, x, y) =>
+            {
+                ctx.Consume(y.Length);
+                return x.AsSpan().StartsWith(y);
+            }));
         yield return (new FunctionDecl(FunctionNames.EndsWith).AddMemberOverload("ends_with_bytes", b, CelType.Bytes, CelType.Bytes),
-            new BytesTestFunction(FunctionNames.EndsWith, (x, y) => x.AsSpan().EndsWith(y)));
+            OrBytes(FunctionNames.EndsWith, StandardFunctions.EndsWith, (ctx, x, y) =>
+            {
+                ctx.Consume(y.Length);
+                return x.AsSpan().EndsWith(y);
+            }));
     }
 
-    private static CelValue StringCheck(string name, CelValue[] a, Func<string, bool> check)
+    private static CelValue StringCheck(EvalContext ctx, string name, CelValue[] a, Func<string, bool> check)
     {
         if (a.Length == 1 && a[0] is StringValue v)
+        {
+            ctx.Consume(v.Value.Length);
             return BoolValue.Of(check(v.Value));
+        }
         return ErrorValue.NoSuchOverload(name, a);
+    }
+
+    /// <summary>The standard string test under the same name, with a bytes overload in front of it.</summary>
+    private static DelegateFunction OrBytes(string name, Func<EvalContext, CelValue[], CelValue> strings,
+        Func<EvalContext, byte[], byte[], bool> bytes)
+    {
+        return new DelegateFunction(name, (ctx, a) =>
+            a.Length == 2 && a[0] is BytesValue x && a[1] is BytesValue y
+                ? BoolValue.Of(bytes(ctx, x.Value, y.Value))
+                : strings(ctx, a));
     }
 
     private static CelValue Unique(EvalContext ctx, CelValue[] a)
@@ -149,6 +173,10 @@ internal static class ProtovalidateFunctions
             // even itself) and -0.0 and 0.0 are the same key.
             if (element is DoubleValue { Value: double.NaN })
                 continue;
+            if (element is StringValue text)
+                ctx.Consume(text.Value.Length);
+            else if (element is BytesValue bytes)
+                ctx.Consume(bytes.Value.Length);
             if (!UniqueKey.TryCreate(element, out var key))
                 return new ErrorValue("unique: unsupported element type " + element.TypeName);
             if (!seen.Add(key))
@@ -204,39 +232,6 @@ internal static class ProtovalidateFunctions
                 return map.TryGet(name, ctx.Budget, out var value) ? value : new ErrorValue("no such key: " + name.Value);
             default:
                 return ErrorValue.NoSuchOverload("getField", a);
-        }
-    }
-
-    /// <summary>Wraps the standard string test so the same name also serves the bytes overload.</summary>
-    private sealed class BytesTestFunction : ICelFunction
-    {
-        private readonly Func<byte[], byte[], bool> _test;
-
-        public BytesTestFunction(string name, Func<byte[], byte[], bool> test)
-        {
-            Name = name;
-            _test = test;
-        }
-
-        public string Name { get; }
-
-        public CelValue Invoke(EvalContext ctx, CelValue[] args)
-        {
-            if (args.Length == 2 && args[0] is BytesValue x && args[1] is BytesValue y)
-            {
-                ctx.Consume(x.Value.Length);
-                return BoolValue.Of(_test(x.Value, y.Value));
-            }
-            if (args.Length == 2 && args[0] is StringValue sx && args[1] is StringValue sy)
-            {
-                return Name switch
-                {
-                    FunctionNames.Contains => BoolValue.Of(sx.Value.Contains(sy.Value, StringComparison.Ordinal)),
-                    FunctionNames.StartsWith => BoolValue.Of(sx.Value.StartsWith(sy.Value, StringComparison.Ordinal)),
-                    _ => BoolValue.Of(sx.Value.EndsWith(sy.Value, StringComparison.Ordinal)),
-                };
-            }
-            return ErrorValue.NoSuchOverload(Name, args);
         }
     }
 }

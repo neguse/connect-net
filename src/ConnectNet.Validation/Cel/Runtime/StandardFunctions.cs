@@ -45,9 +45,9 @@ internal static class StandardFunctions
         registry.Add(Fn(Operators.Index, Index));
         registry.Add(Fn(Operators.In, In));
         registry.Add(Fn(FunctionNames.Size, Size));
-        registry.Add(Fn(FunctionNames.Contains, (ctx, a) => StringTest(FunctionNames.Contains, a, (s, t) => s.Contains(t, StringComparison.Ordinal))));
-        registry.Add(Fn(FunctionNames.StartsWith, (ctx, a) => StringTest(FunctionNames.StartsWith, a, (s, t) => s.StartsWith(t, StringComparison.Ordinal))));
-        registry.Add(Fn(FunctionNames.EndsWith, (ctx, a) => StringTest(FunctionNames.EndsWith, a, (s, t) => s.EndsWith(t, StringComparison.Ordinal))));
+        registry.Add(Fn(FunctionNames.Contains, Contains));
+        registry.Add(Fn(FunctionNames.StartsWith, StartsWith));
+        registry.Add(Fn(FunctionNames.EndsWith, EndsWith));
         registry.Add(Fn(FunctionNames.Matches, Matches));
         registry.Add(Fn(FunctionNames.Type, (ctx, a) => (CelValue?)Arity(a, 1) ?? TypeOf(a[0])));
         registry.Add(Fn(FunctionNames.Dyn, (ctx, a) => (CelValue?)Arity(a, 1) ?? a[0]));
@@ -396,23 +396,46 @@ internal static class StandardFunctions
     private static CelValue Size(EvalContext ctx, CelValue[] a)
     {
         if (a.Length != 1) return ErrorValue.NoSuchOverload(FunctionNames.Size, a);
-        return a[0] switch
+        switch (a[0])
         {
-            StringValue s => IntValue.Of(s.CodePointLength),
-            BytesValue b => IntValue.Of(b.Value.Length),
-            ListValue l => IntValue.Of(l.Count),
-            MapValue m => IntValue.Of(m.Count),
-            _ => ErrorValue.NoSuchOverload(FunctionNames.Size, a[0]),
-        };
+            case StringValue s:
+                ctx.Consume(s.Value.Length); // counting code points reads the whole string
+                return IntValue.Of(s.CodePointLength);
+            case BytesValue b: return IntValue.Of(b.Value.Length);
+            case ListValue l: return IntValue.Of(l.Count);
+            case MapValue m: return IntValue.Of(m.Count);
+            default: return ErrorValue.NoSuchOverload(FunctionNames.Size, a[0]);
+        }
     }
 
     // ---- strings ----
+    //
+    // A function that reads text charges the budget for the length it reads before it reads
+    // it, and does work linear in that charge, so the budget bounds the work whatever the
+    // message holds and however often a rule repeats the call.
 
-    private static CelValue StringTest(string name, CelValue[] a, Func<string, string, bool> test)
+    internal static CelValue Contains(EvalContext ctx, CelValue[] a)
     {
-        if (a.Length == 2 && a[0] is StringValue s && a[1] is StringValue t)
-            return BoolValue.Of(test(s.Value, t.Value));
-        return ErrorValue.NoSuchOverload(name, a);
+        if (a.Length != 2 || a[0] is not StringValue s || a[1] is not StringValue t)
+            return ErrorValue.NoSuchOverload(FunctionNames.Contains, a);
+        ctx.Consume(s.Value.Length + t.Value.Length);
+        return BoolValue.Of(new LinearSearch<char>(t.Value.AsMemory()).IndexIn(s.Value, 0) >= 0);
+    }
+
+    internal static CelValue StartsWith(EvalContext ctx, CelValue[] a)
+    {
+        if (a.Length != 2 || a[0] is not StringValue s || a[1] is not StringValue t)
+            return ErrorValue.NoSuchOverload(FunctionNames.StartsWith, a);
+        ctx.Consume(t.Value.Length);
+        return BoolValue.Of(s.Value.StartsWith(t.Value, StringComparison.Ordinal));
+    }
+
+    internal static CelValue EndsWith(EvalContext ctx, CelValue[] a)
+    {
+        if (a.Length != 2 || a[0] is not StringValue s || a[1] is not StringValue t)
+            return ErrorValue.NoSuchOverload(FunctionNames.EndsWith, a);
+        ctx.Consume(t.Value.Length);
+        return BoolValue.Of(s.Value.EndsWith(t.Value, StringComparison.Ordinal));
     }
 
     private static CelValue Matches(EvalContext ctx, CelValue[] a)
@@ -465,6 +488,7 @@ internal static class StandardFunctions
             case DoubleValue d:
                 return Numeric.TryDoubleToInt64Checked(d.Value, out var r) ? IntValue.Of(r) : ErrorValue.IntOverflow;
             case StringValue s:
+                ctx.Consume(s.Value.Length);
                 return GoFormat.TryParseInt64(s.Value, out var parsed)
                     ? IntValue.Of(parsed)
                     : new ErrorValue("type conversion error from 'string' to 'int'");
@@ -491,6 +515,7 @@ internal static class StandardFunctions
             case DoubleValue d:
                 return Numeric.TryDoubleToUint64Checked(d.Value, out var r) ? UintValue.Of(r) : ErrorValue.UintOverflow;
             case StringValue s:
+                ctx.Consume(s.Value.Length);
                 return GoFormat.TryParseUint64(s.Value, out var parsed)
                     ? UintValue.Of(parsed)
                     : new ErrorValue("type conversion error from 'string' to 'uint'");
@@ -511,6 +536,7 @@ internal static class StandardFunctions
             case UintValue u:
                 return DoubleValue.Of(u.Value);
             case StringValue s:
+                ctx.Consume(s.Value.Length);
                 return GoFormat.TryParseDouble(s.Value, out var parsed)
                     ? DoubleValue.Of(parsed)
                     : new ErrorValue("type conversion error from 'string' to 'double'");
@@ -599,6 +625,7 @@ internal static class StandardFunctions
             case IntValue i:
                 return TimestampValue.IsInRange(i.Value) ? new TimestampValue(i.Value, 0) : ErrorValue.TimestampOverflow;
             case StringValue s:
+                ctx.Consume(s.Value.Length);
                 if (!GoFormat.TryParseTimestamp(s.Value, out var seconds, out var nanos))
                     return new ErrorValue("invalid RFC 3339 timestamp: " + s);
                 return TimestampValue.IsInRange(seconds) ? new TimestampValue(seconds, nanos) : ErrorValue.TimestampOverflow;
@@ -615,6 +642,7 @@ internal static class StandardFunctions
             case DurationValue d:
                 return d;
             case StringValue s:
+                ctx.Consume(s.Value.Length);
                 return GoFormat.TryParseDuration(s.Value, out var nanos)
                     ? new DurationValue(nanos)
                     : new ErrorValue("invalid duration: " + s);

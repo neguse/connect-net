@@ -33,8 +33,9 @@ public class ProtoValidator
 
     /// <summary>
     /// Default evaluation budget of one validation call, in evaluator work units: CEL
-    /// operations and comprehension iterations, produced collection, string and byte sizes,
-    /// and the fields, items and map entries traversed. Exhausting it throws
+    /// operations and comprehension iterations, the strings and bytes a function reads,
+    /// produced collection, string and byte sizes, and the fields, items and map entries
+    /// traversed. Exhausting it throws
     /// <see cref="ValidationEvaluationException"/>; a message is never partially validated.
     /// </summary>
     public const long DefaultEvaluationBudget = 10_000_000;
