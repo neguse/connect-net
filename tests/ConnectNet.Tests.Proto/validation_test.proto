@@ -344,3 +344,39 @@ message AsciiPatternTestMessage {
   string digits = 1 [(buf.validate.field).string.pattern = "^\\d+$"];
   string word = 2 [(buf.validate.field).string.pattern = "^\\w+$"];
 }
+
+// --- google.protobuf.Any ---
+message AnyTestMessage {
+  repeated google.protobuf.Any details = 1 [(buf.validate.field).repeated.max_items = 4];
+  map<string, google.protobuf.Any> by_name = 2 [(buf.validate.field).map.max_pairs = 4];
+  google.protobuf.Any payload = 3;
+  option (buf.validate.message).cel = {
+    id: "payload.name"
+    expression: "!has(this.payload) || this.payload.name != ''"
+  };
+}
+
+message AnyNodeTestMessage {
+  AnyNodeTestMessage child = 1;
+  google.protobuf.Any payload = 2;
+}
+
+message AnyEqualityTestMessage {
+  AnyNodeTestMessage a = 1;
+  AnyNodeTestMessage b = 2;
+  option (buf.validate.message).cel = {
+    id: "same"
+    expression: "this.a == this.b"
+  };
+}
+
+message AnyElementsTestMessage {
+  repeated google.protobuf.Any details = 1 [(buf.validate.field).cel = {
+    id: "details.named"
+    expression: "this.all(d, d.name != '')"
+  }];
+  map<string, google.protobuf.Any> by_name = 2 [(buf.validate.field).cel = {
+    id: "by_name.named"
+    expression: "this.all(k, this[k].name != '')"
+  }];
+}

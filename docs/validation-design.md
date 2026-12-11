@@ -90,6 +90,11 @@ successful or partially successful validation. Parsing and checking also bound
 source size, AST size and nesting before the CLR stack can overflow. Recursive
 object graphs must terminate through a checked limit.
 
+The parser's recursion limit does not reach into the bytes a `google.protobuf.Any`
+packs, so the nesting limit also applies to what a rule reads: converting an `Any`
+to a CEL value and comparing messages follow at most 32 nested messages, an unpacked
+`Any` counting as one. Going past that is an evaluation failure.
+
 The precise budget units and defaults are part of the evaluator API tests. They
 must allow every bounded official conformance input with default settings while
 rejecting deliberately excessive inputs. No unbounded execution mode is used by
