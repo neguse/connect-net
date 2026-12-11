@@ -432,6 +432,8 @@ Set a per-call timeout using `CallOptions`. The client enforces the deadline loc
 (the call fails with `ConnectCode.DeadlineExceeded`), and the server also receives it
 via `Connect-Timeout-Ms`. A service method reads it from `context.Timeout`.
 
+The timeout counts from the moment the call is made. A request that is made later (a Client Streaming call's when it closes, a Bidirectional Streaming call's and a WebSocket call's at its first use) states the time that is left then, and a call that has none left fails without a request.
+
 ```csharp
 var response = await client.SayHelloAsync(
     new HelloRequest { Name = "World" },

@@ -119,10 +119,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
             _httpRequest.Headers.Add("Connect-Accept-Encoding", string.Join(", ", _channelOptions.Decompressors.Select(d => d.Name)));
         }
 
-        if (_options?.Timeout is TimeSpan timeout)
-        {
-            _httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
-        }
+        _scope.AddTimeLeftTo(_httpRequest.Headers);
 
         HttpRequestMetadata.AddTo(_httpRequest.Headers, _options?.Headers);
 

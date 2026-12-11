@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -54,6 +56,36 @@ internal sealed class ClientCallScope : IDisposable
     private bool DeadlineExpired =>
         _timerCts != null
         && (_timerCts.IsCancellationRequested || Stopwatch.GetTimestamp() >= _deadlineTimestamp);
+
+    /// <summary>
+    /// The time the call has left, in the milliseconds its request states to the server. A
+    /// request may be made some time into its call, and is not given again the time that has
+    /// passed. Null for a call without a timeout.
+    /// </summary>
+    /// <exception cref="ConnectException">The call has no time left: no request is made for it.</exception>
+    public long? MillisecondsLeft()
+    {
+        if (_timerCts == null)
+        {
+            return null;
+        }
+        var left = _deadlineTimestamp - Stopwatch.GetTimestamp();
+        if (left <= 0)
+        {
+            throw new ConnectException(ConnectCode.DeadlineExceeded, "the call deadline was exceeded");
+        }
+        // Rounded up, so that a request is not told to end before its call does.
+        return (long)Math.Ceiling(left * 1000.0 / Stopwatch.Frequency);
+    }
+
+    /// <summary>States <see cref="MillisecondsLeft"/> in Connect-Timeout-Ms.</summary>
+    public void AddTimeLeftTo(HttpRequestHeaders headers)
+    {
+        if (MillisecondsLeft() is long milliseconds)
+        {
+            headers.Add("Connect-Timeout-Ms", milliseconds.ToString(CultureInfo.InvariantCulture));
+        }
+    }
 
     /// <summary>
     /// Ends a response when the call is canceled, so that a read of its body that is waiting

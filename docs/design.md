@@ -127,6 +127,9 @@ fails the request. A WebGL player has one thread: nothing here waits or locks.
 
 Deadlines are not only propagated to the server via `Connect-Timeout-Ms` but also enforced locally on the
 client; expiry is classified as `ConnectCode.DeadlineExceeded` even when racing a caller-side cancel.
+A deadline counts from the moment the call is made, and the request of a call may be made later: what it
+states is the time the call has left then, rounded up to the millisecond, and a call with no time left
+makes no request.
 When the deadline passes or the caller cancels, the client also disposes the response, so a read of the
 body that is waiting ends then even on a handler that does not end it for its token, as the default handler
 of a Unity IL2CPP player does not. A call that has been canceled or is past its deadline ends as `Canceled`

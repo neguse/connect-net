@@ -90,8 +90,9 @@ public class ConnectChannelTests
             new HelloRequest { Name = "test" },
             new CallOptions { Timeout = TimeSpan.FromSeconds(5) });
 
+        // The request states the time the call has left when it is made.
         Assert.NotNull(capturedTimeout);
-        Assert.Equal(5000, capturedTimeout!.Value.TotalMilliseconds);
+        Assert.InRange(capturedTimeout!.Value.TotalMilliseconds, 4000, 5000);
     }
 
     [Fact]
