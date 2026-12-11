@@ -284,6 +284,7 @@ On the server:
 - **Origins.** A browser sends a WebSocket handshake without a CORS preflight and attaches the user's cookies, so a handshake is refused with 403 unless the host and port of its `Origin` match its `Host`, or the origin is in `AllowedOrigins`. A handshake without `Origin` is not from a browser and is accepted.
 - **Authentication.** HTTP middleware sees only the handshake. Check an RPC's credentials in the service method, from `context.RequestHeaders`.
 - **Timeouts** travel in the `connect-timeout-ms` query parameter and reach the service as `context.Timeout`, as on HTTP.
+- **Idle clients.** A client that sends no timeout and stops sending keeps its RPC open: the keep-alive pings are answered by the connection, not by the application. `StreamIdleTimeoutMs`, off by default, fails an RPC whose service waits that long for the next request message, as on HTTP.
 - **Compression** is not negotiated: messages over WebSocket are sent uncompressed.
 
 On the client:

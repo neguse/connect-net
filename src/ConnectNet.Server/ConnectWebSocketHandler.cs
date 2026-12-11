@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
@@ -322,7 +323,7 @@ internal sealed class ConnectWebSocketServerCall
 
         var context = new ConnectContext(headers, token) { Timeout = _timeout };
         _context = context;
-        var requests = _requests.Reader.ReadAllAsync(token);
+        var requests = ReadRequestsAsync(token);
 
         if (_method.MethodType == ConnectMethodType.ClientStreaming)
         {
@@ -347,6 +348,35 @@ internal sealed class ConnectWebSocketServerCall
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// The request messages as the service method reads them. As on an HTTP stream, waiting
+    /// longer than <see cref="ConnectServerOptions.StreamIdleTimeoutMs"/> for the next one
+    /// fails the RPC, so a client that stops sending without ending its stream does not hold
+    /// the call open.
+    /// </summary>
+    private async IAsyncEnumerable<IMessage> ReadRequestsAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        var idleTimeoutMs = _options.StreamIdleTimeoutMs;
+        while (true)
+        {
+            using var idle = idleTimeoutMs > 0 ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+            idle?.CancelAfter(TimeSpan.FromMilliseconds(idleTimeoutMs));
+            bool more;
+            try
+            {
+                more = await _requests.Reader.WaitToReadAsync(idle?.Token ?? ct);
+            }
+            catch (OperationCanceledException) when (idle != null && idle.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                throw new ConnectException(ConnectCode.DeadlineExceeded, $"stream idle timeout exceeded ({idleTimeoutMs} ms)");
+            }
+            if (!more)
+                yield break;
+            while (_requests.Reader.TryRead(out var message))
+                yield return message;
+        }
     }
 
     /// <summary>
