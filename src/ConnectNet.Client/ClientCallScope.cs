@@ -4,6 +4,7 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using Google.Protobuf;
 
 namespace ConnectNet.Client;
@@ -61,6 +62,32 @@ internal sealed class ClientCallScope : IDisposable
     /// </summary>
     public static CancellationTokenRegistration EndOnCancel(HttpResponseMessage response, CancellationToken ct)
         => ct.Register(static state => ((HttpResponseMessage)state!).Dispose(), response);
+
+    /// <summary>
+    /// Waits for <paramref name="task"/> until <paramref name="ct"/> is canceled. The task goes
+    /// on: what it produces is for whoever waits for it next.
+    /// </summary>
+    public static async Task<T> WaitAsync<T>(Task<T> task, CancellationToken ct)
+    {
+        if (!task.IsCompleted && ct.CanBeCanceled)
+        {
+            var canceled = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (ct.Register(static state => ((TaskCompletionSource<T>)state!).TrySetCanceled(), canceled))
+            {
+                if (await Task.WhenAny(task, canceled.Task).ConfigureAwait(false) != task)
+                {
+                    // Nobody may wait for the task again.
+                    _ = task.ContinueWith(
+                        static t => _ = t.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    throw new OperationCanceledException(ct);
+                }
+            }
+        }
+        return await task.ConfigureAwait(false);
+    }
 
     /// <summary>Exception filter companion for <see cref="Normalize"/>.</summary>
     /// <param name="operation">A token the failed operation ran under besides the call's own.</param>

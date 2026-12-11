@@ -319,6 +319,35 @@ public class WebSocketClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Handshake_ThatIsNotAnswered_EndsWithTheTokenOfARead()
+    {
+        // A server that accepts the connection and never answers the handshake.
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var (client, channel) = Client(port: ((IPEndPoint)listener.LocalEndpoint).Port);
+            using (channel)
+            using (var call = client.ChatAsync())
+            using (var cancellation = new CancellationTokenSource(200))
+            {
+                async Task ReadAsync()
+                {
+                    await foreach (var _ in call.ReadResponsesAsync(cancellation.Token)) { }
+                }
+
+                var ex = await Assert.ThrowsAsync<ConnectException>(() => ReadAsync().WaitAsync(Patience));
+
+                Assert.Equal(ConnectCode.Canceled, ex.Code);
+            }
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task Handshake_ThatTheServerRefuses_FailsTheRpcWithTheCodeOfItsHttpStatus()
     {
         var (client, channel) = Client(configure: o => o.SetRequestHeader("Origin", "https://evil.example.com"));
