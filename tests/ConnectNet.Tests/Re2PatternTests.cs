@@ -197,6 +197,24 @@ public class Re2PatternTests
         Assert.True(Matches(@"\bfoo\b", "say foo now"));
     }
 
+    [Fact]
+    public void PatternOnTheBacktrackingEngine_RunsAsCompiledCode()
+    {
+        Assert.True(Re2Pattern.GetRegex(@"\bfoo\b").Options.HasFlag(System.Text.RegularExpressions.RegexOptions.Compiled));
+    }
+
+    [Theory]
+    // Two z are asked for and one is there.
+    [InlineData(@"^\b.*(?:(?:x|)*?z){2}$", "az", false)]
+    [InlineData(@"^\b.*(?:(?:x|)*?z){2}$", "azz", true)]
+    // Everything after the boundary may match nothing.
+    [InlineData(@"\b((?:-?)+?x??)?", "0", true)]
+    [InlineData(@"\b{2}A{0,2}?((?s:\A{2,}-?)+?(?s:[[:alpha:]]{0,2}?){0,2}?)?", "0", true)]
+    public void LazyLoopOverWhatCanMatchNothing_IsAnsweredAsRe2Answers(string pattern, string value, bool expected)
+    {
+        Assert.Equal(expected, Matches(pattern, value));
+    }
+
     // --- the `m` flag is tracked by scope, not detected by a pattern-wide text scan ---
 
     [Fact]

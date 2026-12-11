@@ -51,7 +51,7 @@ classes. .NET regex behavior alone is not a compatibility oracle. Unsupported
 syntax fails at compilation.
 A pattern runs on the regex engine that matches in time linear in the input, as RE2
 does, whenever that engine can run it. A pattern with a word boundary cannot, and runs
-on the backtracking engine under a per-match timeout.
+on the backtracking engine, as compiled code, under a per-match timeout.
 RE2 matches code points and the .NET engines match UTF-16 code units, so the translation
 keeps a supplementary character whole: `.`, a negated class and a negated category take
 its surrogate pair as one character, a supplementary character written in a pattern is

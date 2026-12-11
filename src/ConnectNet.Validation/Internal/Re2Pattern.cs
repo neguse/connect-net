@@ -130,6 +130,11 @@ internal static class Re2Pattern
     /// translated to, nor a pattern whose automaton would be too large; those run on the
     /// backtracking engine, where <see cref="MatchTimeout"/> is the only bound.
     /// </summary>
+    /// <remarks>
+    /// The backtracking engine runs the pattern as compiled code. Its interpreter does not
+    /// keep to the timeout: a lazy loop over something that can match nothing can make it
+    /// loop without looking at the clock, taking memory until the process fails.
+    /// </remarks>
     private static Regex NewRegex(string translated)
     {
         try
@@ -138,7 +143,7 @@ internal static class Re2Pattern
         }
         catch (NotSupportedException)
         {
-            return new Regex(translated, RegexOptions.CultureInvariant, MatchTimeout);
+            return new Regex(translated, RegexOptions.CultureInvariant | RegexOptions.Compiled, MatchTimeout);
         }
     }
 
