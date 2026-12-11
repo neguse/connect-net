@@ -66,17 +66,29 @@ public class AnyNestingTests
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
-    private static AnyTestMessage WithAny(string field, Any any)
+    /// <summary>A message with <paramref name="any"/> in a field whose rule counts the elements.</summary>
+    private static AnyTestMessage Counted(string field, Any any)
     {
         var msg = new AnyTestMessage();
         switch (field)
         {
             case "details": msg.Details.Add(any); break;
             case "by_name": msg.ByName.Add("k", any); break;
-            case "payload": msg.Payload = any; break;
             default: throw new ArgumentOutOfRangeException(nameof(field));
         }
         return msg;
+    }
+
+    /// <summary>A message with <paramref name="any"/> in a field whose rule reads what it packs.</summary>
+    private static IMessage Read(string field, Any any)
+    {
+        switch (field)
+        {
+            case "details": return new AnyElementsTestMessage { Details = { any } };
+            case "by_name": return new AnyElementsTestMessage { ByName = { { "k", any } } };
+            case "payload": return new AnyTestMessage { Payload = any };
+            default: throw new ArgumentOutOfRangeException(nameof(field));
+        }
     }
 
     [Theory]
@@ -96,9 +108,9 @@ public class AnyNestingTests
     [InlineData("details")]
     [InlineData("by_name")]
     [InlineData("payload")]
-    public void AnyBeyondTheLimit_IsAnEvaluationError(string field)
+    public void AnyBeyondTheLimit_FailsTheRuleThatReadsIt(string field)
     {
-        var msg = WithAny(field, Wrap(new StringTestMessage { Name = "Alice" }, ProtoValues.MaxNestingDepth + 1));
+        var msg = Read(field, Wrap(new StringTestMessage { Name = "Alice" }, ProtoValues.MaxNestingDepth + 1));
 
         var ex = Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg));
         Assert.Contains("nesting exceeds limit", ex.Message);
@@ -108,9 +120,35 @@ public class AnyNestingTests
     [InlineData("details")]
     [InlineData("by_name")]
     [InlineData("payload")]
-    public void DeeplyNestedAny_CostsABoundedNumberOfLayers(string field)
+    public void DeeplyNestedAny_CostsABoundedNumberOfLayers_WhenRead(string field)
     {
-        var msg = WithAny(field, Wrap(new StringTestMessage { Name = "Alice" }, ManyLayers));
+        var msg = Read(field, Wrap(new StringTestMessage { Name = "Alice" }, ManyLayers));
+        _validator.Validate((IMessage)Activator.CreateInstance(msg.GetType())!); // compile the plan outside the measurement
+
+        long allocated = AllocatedBy(() => Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg)));
+
+        Assert.InRange(allocated, 0, 2L * ProtoValues.MaxNestingDepth * msg.CalculateSize());
+    }
+
+    // A rule on a repeated or map field has every element converted before it runs, so a rule
+    // that only counts them meets the limit as well.
+    [Theory]
+    [InlineData("details")]
+    [InlineData("by_name")]
+    public void AnyBeyondTheLimit_FailsTheRuleThatCountsIt(string field)
+    {
+        var msg = Counted(field, Wrap(new StringTestMessage { Name = "Alice" }, ProtoValues.MaxNestingDepth + 1));
+
+        var ex = Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg));
+        Assert.Contains("nesting exceeds limit", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("details")]
+    [InlineData("by_name")]
+    public void DeeplyNestedAny_CostsABoundedNumberOfLayers_WhenCounted(string field)
+    {
+        var msg = Counted(field, Wrap(new StringTestMessage { Name = "Alice" }, ManyLayers));
         _validator.Validate(new AnyTestMessage()); // compile the plan outside the measurement
 
         long allocated = AllocatedBy(() => Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg)));

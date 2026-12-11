@@ -369,3 +369,14 @@ message AnyEqualityTestMessage {
     expression: "this.a == this.b"
   };
 }
+
+message AnyElementsTestMessage {
+  repeated google.protobuf.Any details = 1 [(buf.validate.field).cel = {
+    id: "details.named"
+    expression: "this.all(d, d.name != '')"
+  }];
+  map<string, google.protobuf.Any> by_name = 2 [(buf.validate.field).cel = {
+    id: "by_name.named"
+    expression: "this.all(k, this[k].name != '')"
+  }];
+}
