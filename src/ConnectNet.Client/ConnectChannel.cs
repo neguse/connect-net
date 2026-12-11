@@ -375,13 +375,7 @@ public sealed class ConnectChannel : IDisposable
                 httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
             }
 
-            if (options?.Headers != null)
-            {
-                foreach (var header in options.Headers)
-                {
-                    httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
-                }
-            }
+            HttpRequestMetadata.AddTo(httpRequest.Headers, options?.Headers);
 
             // ResponseHeadersRead keeps HttpClient from buffering the entire body before
             // ReadBoundedAsync can enforce MaxResponseBytes.
@@ -526,13 +520,7 @@ public sealed class ConnectChannel : IDisposable
             httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
         }
 
-        if (options?.Headers != null)
-        {
-            foreach (var header in options.Headers)
-            {
-                httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
+        HttpRequestMetadata.AddTo(httpRequest.Headers, options?.Headers);
 
         // ResponseHeadersRead keeps HttpClient from buffering the entire body before
         // ReadBoundedAsync can enforce MaxResponseBytes.
@@ -732,13 +720,7 @@ public sealed class ConnectChannel : IDisposable
             httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
         }
 
-        if (options?.Headers != null)
-        {
-            foreach (var header in options.Headers)
-            {
-                httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
+        HttpRequestMetadata.AddTo(httpRequest.Headers, options?.Headers);
 
         using var httpResponse = await _httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         using var ended = ClientCallScope.EndOnCancel(httpResponse, ct);

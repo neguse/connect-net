@@ -123,13 +123,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
             _httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
         }
 
-        if (_options?.Headers != null)
-        {
-            foreach (var header in _options.Headers)
-            {
-                _httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
+        HttpRequestMetadata.AddTo(_httpRequest.Headers, _options?.Headers);
 
         var responseTask = _httpClient.SendAsync(_httpRequest, HttpCompletionOption.ResponseHeadersRead, _ct);
         _responseTask = responseTask;
