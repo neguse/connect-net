@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using UnityEngine;
 using UnityEngine.Networking;
 
 namespace ConnectNet.Unity.StandIn
@@ -20,6 +21,9 @@ namespace ConnectNet.Unity.StandIn
         {
             _context = new Context(this);
         }
+
+        /// <summary>The kind of player the engine says it is.</summary>
+        public RuntimePlatform Platform { get; set; } = RuntimePlatform.LinuxPlayer;
 
         /// <summary>Every request that was sent, in order.</summary>
         public List<UnityWebRequest> Requests { get; } = new List<UnityWebRequest>();

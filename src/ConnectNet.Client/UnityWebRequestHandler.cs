@@ -1,12 +1,14 @@
 #if UNITY_2021_3_OR_NEWER
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using UnityEngine;
 using UnityEngine.Networking;
 
 namespace ConnectNet.Client
@@ -22,6 +24,9 @@ namespace ConnectNet.Client
     /// and the body is read while it arrives, so a limit on its size applies before the rest is
     /// received. What has arrived and has not been read yet is held in memory, up to
     /// <see cref="MaxBufferedBytes"/>.
+    /// In a WebGL player no timer of the runtime fires, so the cancellation the channel schedules
+    /// for a call's deadline never comes. There the deadline is given to UnityWebRequest as its
+    /// timeout, which counts whole seconds: the request ends at the deadline rounded up.
     /// </remarks>
     public class UnityWebRequestHandler : HttpMessageHandler
     {
@@ -62,15 +67,36 @@ namespace ConnectNet.Client
                 }
             }
 
+            var timeoutSeconds = TimeoutSeconds(request);
             var exchange = new Exchange(SynchronizationContext.Current, MaxBufferedBytes);
 
             // Hook cancellation outside the exchange so a cancel that arrives before the
             // request is even posted still fails the awaiter instead of hanging forever.
             using var canceled = cancellationToken.Register(() => exchange.Cancel(cancellationToken));
 
-            exchange.OnMainThread(() => exchange.Start(url, method, body, contentType, contentHeaders, request.Headers));
+            exchange.OnMainThread(() => exchange.Start(url, method, body, contentType, contentHeaders, request.Headers, timeoutSeconds));
 
             return await exchange.Response.ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The time a Connect call gives itself, which it states in Connect-Timeout-Ms, as
+        /// UnityWebRequest counts it: in whole seconds, where zero is no timeout.
+        /// </summary>
+        private static int TimeoutSeconds(HttpRequestMessage request)
+        {
+            if (request.Headers.TryGetValues("Connect-Timeout-Ms", out var values))
+            {
+                foreach (var value in values)
+                {
+                    if (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds))
+                    {
+                        var seconds = milliseconds / 1000 + (milliseconds % 1000 == 0 ? 0 : 1);
+                        return (int)Math.Min(Math.Max(seconds, 1), int.MaxValue);
+                    }
+                }
+            }
+            return 0;
         }
 
         private static TaskCompletionSource<T> NewSource<T>()
@@ -155,7 +181,7 @@ namespace ConnectNet.Client
             public void Start(
                 string url, string method, byte[]? body, string? contentType,
                 List<KeyValuePair<string, string>>? contentHeaders,
-                HttpRequestHeaders requestHeaders)
+                HttpRequestHeaders requestHeaders, int timeoutSeconds)
             {
                 if (_response.Task.IsCompleted)
                 {
@@ -197,6 +223,13 @@ namespace ConnectNet.Client
                         {
                             request.SetRequestHeader(header.Key, header.Value);
                         }
+                    }
+
+                    // The browser's timer, which UnityWebRequest uses there, is the one that fires
+                    // in a WebGL player. Elsewhere the call is canceled at its deadline.
+                    if (Application.platform == RuntimePlatform.WebGLPlayer)
+                    {
+                        request.timeout = timeoutSeconds;
                     }
 
                     request.SendWebRequest().completed += _ => End(request);

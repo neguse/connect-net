@@ -6,6 +6,17 @@ using ConnectNet.Unity.StandIn;
 
 namespace UnityEngine
 {
+    public enum RuntimePlatform
+    {
+        LinuxPlayer,
+        WebGLPlayer,
+    }
+
+    public static class Application
+    {
+        public static RuntimePlatform platform => Engine.Current.Platform;
+    }
+
     public class AsyncOperation
     {
         private Action<AsyncOperation> _completed;
@@ -115,6 +126,7 @@ namespace UnityEngine.Networking
         private UploadHandler _uploadHandler;
         private DownloadHandler _downloadHandler;
         private int _redirectLimit = 32;
+        private int _timeout;
         private Dictionary<string, string> _responseHeaders;
         private Result _result;
         private long _responseCode;
@@ -147,6 +159,12 @@ namespace UnityEngine.Networking
         {
             get => Mine()._redirectLimit;
             set => Mine()._redirectLimit = value;
+        }
+
+        public int timeout
+        {
+            get => Mine()._timeout;
+            set => Mine()._timeout = value;
         }
 
         public Result result => Mine()._result;
@@ -217,6 +235,7 @@ namespace UnityEngine.Networking
         public string Url => _url;
         public string Method => _method;
         public int RedirectLimit => _redirectLimit;
+        public int Timeout => _timeout;
         public IReadOnlyDictionary<string, string> RequestHeaders => _requestHeaders;
         public byte[] Uploaded => (_uploadHandler as UploadHandlerRaw)?.data;
 

@@ -380,6 +380,8 @@ var response = await client.SayHelloAsync(
     new CallOptions { Timeout = TimeSpan.FromSeconds(5) });
 ```
 
+In a Unity WebGL player no timer of the runtime fires, so there `UnityWebRequestHandler` gives the deadline to `UnityWebRequest` as its timeout. That timeout counts whole seconds from the moment the request is sent: on WebGL a deadline is rounded up to the next second.
+
 ### JSON Codec
 
 Use JSON instead of Protobuf for the wire format.
