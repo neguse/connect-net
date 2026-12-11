@@ -170,6 +170,11 @@ internal static class ConnectUnaryHandler
 
     private static async Task WriteResponseBodyAsync(HttpContext httpContext, ICodec codec, IMessage message, ConnectCompressorRegistry? compressorRegistry, ConnectServerOptions? serverOptions, CancellationToken ct)
     {
+        // What is put in the body cannot be taken back, and an error response needs the body
+        // empty, so a call that is already over (its deadline passed while the handler ran)
+        // starts no payload.
+        ct.ThrowIfCancellationRequested();
+
         var response = httpContext.Response;
         var minBytes = ConnectServerProtocol.CompressMinBytes(serverOptions);
         var acceptsCompression = httpContext.Request.Headers.TryGetValue("Accept-Encoding", out var acceptEncoding);
@@ -206,16 +211,17 @@ internal static class ConnectUnaryHandler
     }
 
     /// <summary>
-    /// Writes a unary error response. If the response has already started we cannot
-    /// change the status code or emit a JSON body, so the connection is aborted instead
-    /// of appending error JSON to a partially-written payload. Any Content-Encoding
-    /// header selected for the (never written) success payload is removed because error
-    /// bodies are always uncompressed JSON.
+    /// Writes a unary error response. If the response has already started, or part of a
+    /// payload is in the body waiting to be flushed, we cannot emit a JSON body, so the
+    /// connection is aborted instead of appending error JSON to a partially-written payload.
+    /// Any Content-Encoding header selected for the (never written) success payload is
+    /// removed because error bodies are always uncompressed JSON.
     /// </summary>
     private static async Task WriteUnaryErrorAsync(HttpContext httpContext, ConnectContext context, ConnectException error)
     {
         var response = httpContext.Response;
-        if (response.HasStarted)
+        var body = response.BodyWriter;
+        if (response.HasStarted || (body.CanGetUnflushedBytes && body.UnflushedBytes > 0))
         {
             httpContext.Abort();
             return;

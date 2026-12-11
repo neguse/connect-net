@@ -44,6 +44,7 @@ public class KestrelWriteTests : IAsyncLifetime
         builder.Services.AddSingleton<WriteGreeter>();
         _app = builder.Build();
         _app.MapConnectService<WriteGreeter>(GreeterServiceDefinition.Instance);
+        _app.Services.GetRequiredService<ConnectCodecRegistry>().Register(new FailsAfterWritingCodec());
         await _app.StartAsync();
 
         var ports = _app.Urls.Select(u => new Uri(u).Port).ToArray();
@@ -193,6 +194,72 @@ public class KestrelWriteTests : IAsyncLifetime
         Assert.Contains("invalid_argument", body);
     }
 
+    [Theory]
+    [InlineData(false, "proto", false)]
+    [InlineData(true, "proto", false)]
+    [InlineData(false, "json", false)]
+    [InlineData(true, "json", false)]
+    [InlineData(false, "proto", true)]
+    [InlineData(true, "proto", true)]
+    public async Task Unary_ResponseProducedAfterTheDeadline_IsTheDeadlineErrorAlone(bool http2, string codec, bool get)
+    {
+        // The handler does not watch its cancellation token and answers after the deadline.
+        var message = new HelloRequest { Name = "late" };
+        HttpMessageHandler handler = new SocketsHttpHandler();
+        if (http2) handler = new PriorKnowledgeHandler(handler);
+        using var http = new HttpClient(handler);
+        var url = $"http://127.0.0.1:{(http2 ? _http2Port : _http1Port)}/example.GreeterService/SayHello";
+        HttpRequestMessage request;
+        if (get)
+        {
+            var encoded = Convert.ToBase64String(message.ToByteArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            request = new HttpRequestMessage(HttpMethod.Get, $"{url}?connect=v1&encoding=proto&base64=1&message={encoded}");
+        }
+        else
+        {
+            request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = codec == "json"
+                    ? new StringContent("{\"name\":\"late\"}")
+                    : new ByteArrayContent(message.ToByteArray()),
+            };
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/" + codec);
+        }
+        request.Headers.Add("Connect-Timeout-Ms", "50");
+        if (http2) request.Version = HttpVersion.Version20;
+
+        using var response = await http.SendAsync(request);
+        var body = await response.Content.ReadAsByteArrayAsync();
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        Assert.Equal("{\"code\":\"deadline_exceeded\",\"message\":\"deadline exceeded\"}", System.Text.Encoding.UTF8.GetString(body));
+    }
+
+    [Theory]
+    [MemberData(nameof(Transports))]
+    public async Task Unary_FailureOnceThePayloadIsInTheBody_GetsNoErrorAppended(bool http2)
+    {
+        HttpMessageHandler handler = new SocketsHttpHandler();
+        if (http2) handler = new PriorKnowledgeHandler(handler);
+        using var http = new HttpClient(handler);
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"http://127.0.0.1:{(http2 ? _http2Port : _http1Port)}/example.GreeterService/SayHello")
+        {
+            Content = new ByteArrayContent(new HelloRequest { Name = "x" }.ToByteArray()),
+        };
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/failsafterwriting");
+        if (http2) request.Version = HttpVersion.Version20;
+
+        // The connection is dropped: neither a status nor an error message can follow the
+        // payload the body already holds.
+        await Assert.ThrowsAnyAsync<HttpRequestException>(async () =>
+        {
+            using var response = await http.SendAsync(request);
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            throw new Xunit.Sdk.XunitException($"status {(int)response.StatusCode}, {bytes.Length} bytes: {System.Text.Encoding.Latin1.GetString(bytes)}");
+        });
+    }
+
     private sealed class PriorKnowledgeHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -202,12 +269,28 @@ public class KestrelWriteTests : IAsyncLifetime
         }
     }
 
+    /// <summary>A protobuf codec that fails once the payload is in the body, before it is flushed.</summary>
+    private sealed class FailsAfterWritingCodec : ProtobufCodec, ICodec
+    {
+        string ICodec.Name => "failsafterwriting";
+
+        void ICodec.Serialize(IMessage message, System.Buffers.IBufferWriter<byte> destination)
+        {
+            Serialize(message, destination);
+            throw new InvalidOperationException("failed after writing");
+        }
+    }
+
     private sealed class WriteGreeter : GreeterServiceBase
     {
         public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TaskCompletionSource> Gates = new();
 
-        public override Task<HelloResponse> SayHello(HelloRequest request, ConnectContext context)
-            => Task.FromResult(new HelloResponse { Message = request.Name });
+        public override async Task<HelloResponse> SayHello(HelloRequest request, ConnectContext context)
+        {
+            if (request.Name == "late")
+                await Task.Delay(300, CancellationToken.None);
+            return new HelloResponse { Message = request.Name };
+        }
 
         public override async IAsyncEnumerable<HelloResponse> SayHelloStream(HelloRequest request, ConnectContext context, [EnumeratorCancellation] CancellationToken ct = default)
         {
