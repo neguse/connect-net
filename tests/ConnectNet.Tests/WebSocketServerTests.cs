@@ -422,18 +422,20 @@ public class WebSocketServerTests : IAsyncLifetime
         await using var app = await StartAsync(o =>
         {
             o.WebSocket.Enabled = true;
-            o.StreamIdleTimeoutMs = 400;
+            o.StreamIdleTimeoutMs = 2000;
         });
         using var socket = await ConnectAsync("Chat", port: new Uri(app.Urls.First()).Port);
 
+        // The messages take longer than the timeout together. Each gap is a small part of it,
+        // so that a run that stalls between two of them does not look idle.
         await SendTextAsync(socket, "M[]");
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 10; i++)
         {
             await SendTextAsync(socket, "B{\"name\":\"" + i + "\"}");
             if (i == 0)
                 Assert.Equal("M[]", await ReceiveTextAsync(socket));
             Assert.Equal("Echo: " + i, BodyMessage(await ReceiveTextAsync(socket)));
-            await Task.Delay(100);
+            await Task.Delay(250);
         }
 
         await SendTextAsync(socket, "C");
