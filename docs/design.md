@@ -35,7 +35,7 @@ because Go's protobuf library is best suited to driving the plugin API.
 | Project | Contents |
 |---|---|
 | `src/ConnectNet` | Protocol core: `ICodec` (`ProtobufCodec` / `JsonCodec`), `ICompressor` (gzip / deflate), envelope framing (`Envelope` / `EnvelopeFrame`), WebSocket message framing (`ConnectWebSocket`), error types (`ConnectException` / `ConnectCode`), interceptor abstractions, buffer pooling (`Pooling/`) |
-| `src/ConnectNet.Client` | `ConnectChannel` (HTTP handling for all RPC kinds), `CallOptions`, `ClientStreamCall` / `BidiStreamCall`, `UnityWebRequestHandler` for Unity WebGL |
+| `src/ConnectNet.Client` | `ConnectChannel` (HTTP handling for all RPC kinds), `CallOptions`, `ClientStreamCall` / `BidiStreamCall`, the handlers for Unity (`UnityWebRequestHandler`, and `WebGLFetchHandler` with `WebGLFetch.cs` and `WebGLFetch.jslib` for a WebGL player) |
 | `src/ConnectNet.Server` | ASP.NET Core integration: service registration and routing, per-RPC-kind handlers, the WebSocket handshake and call, health checks, server reflection |
 | `src/ConnectNet.Validation` | protovalidate implementation (see [validation-design.md](validation-design.md)) |
 | `tools/protoc-gen-connect-csharp` | Service stub code generation plugin (Go) |
@@ -96,7 +96,8 @@ metadata encoding with its validation.
 
 - When omitted, the channel builds an HttpClient with conservative defaults (redirects, cookies, and
   automatic decompression disabled)
-- Inject YetAnotherHttpHandler (Unity HTTP/2), `UnityWebRequestHandler` (WebGL), DelegatingHandler chains
+- Inject YetAnotherHttpHandler (Unity HTTP/2), `WebGLFetchHandler` (a Unity WebGL player),
+  `UnityWebRequestHandler` (wherever Unity runs), DelegatingHandler chains
   (Polly / OpenTelemetry), or test mocks as the handler
 
 Streaming opens the response stream immediately via `HttpCompletionOption.ResponseHeadersRead` and exposes
@@ -113,6 +114,16 @@ WebGL player has no timer that fires, so there the handler gives a call's deadli
 `Connect-Timeout-Ms`, to `UnityWebRequest` as its timeout. The handler is compiled only in Unity.
 `tests/ConnectNet.Unity.StandIn` compiles it as Unity does, against stand-ins for the UnityEngine types it
 uses, so that the unit tests can play the engine's main loop and the network.
+
+`WebGLFetchHandler` keeps the contract in a WebGL player through the browser's `fetch`, which
+`WebGLFetch.jslib` offers to the player and `WebGLFetch.cs` declares. It hands the response over when its
+headers arrive and asks the browser for the next part of the body only once the body is read and while it
+holds less than 1 MiB of it unread, so the browser holds back a server that sends faster than the player
+reads, and nothing of a response stays in the page after it was read. The browser's timer ends a request at the call's deadline, and the handler
+reports that as a timeout, which the call takes for its deadline whatever its own clock says. A redirect
+fails the request. A WebGL player has one thread: nothing here waits or locks.
+`tests/ConnectNet.Unity.WebGLStandIn` compiles the handler as a WebGL player does, with a stand-in for
+`WebGLFetch` that the unit tests answer as the browser.
 
 Deadlines are not only propagated to the server via `Connect-Timeout-Ms` but also enforced locally on the
 client; expiry is classified as `ConnectCode.DeadlineExceeded` even when racing a caller-side cancel.
@@ -206,8 +217,9 @@ Response compression is opt-in through `ConnectServerOptions.CompressMinBytes`: 
 | `tests/ConnectNet.Cel.Conformance` | The CEL engine against the pinned cel-spec corpus |
 | `tests/ConnectNet.Protovalidate.Conformance` | The validator against the pinned Protovalidate suite |
 | `tests/ConnectNet.Validation.Smoke` | Consumes the packed `ConnectNet.Validation` package from a separate application |
-| `tests/ConnectNet.Unity.CompileCheck` | Compiles the client's generated code under Unity's constraints |
+| `tests/ConnectNet.Unity.CompileCheck` | Compiles the client's generated code under Unity's constraints, and `WebGLFetch.cs` as a WebGL player does |
 | `tests/ConnectNet.Unity.StandIn` | Compiles `UnityWebRequestHandler` under Unity's constraints, against stand-ins for UnityEngine that the unit tests drive |
+| `tests/ConnectNet.Unity.WebGLStandIn` | Compiles both Unity handlers as a WebGL player does, `WebGLFetchHandler` against a stand-in for the browser that the unit tests drive |
 | `tests/ConnectNet.Benchmarks` | Allocation measurements with BenchmarkDotNet |
 
 The conformance run procedure (fetching connectconformance, `config.yaml`, launch commands) is kept in

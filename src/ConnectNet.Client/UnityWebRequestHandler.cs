@@ -14,10 +14,13 @@ using UnityEngine.Networking;
 namespace ConnectNet.Client
 {
     /// <summary>
-    /// HttpMessageHandler implementation backed by UnityWebRequest.
-    /// Use this for Unity WebGL builds where System.Net.Http.SocketsHttpHandler is not available.
-    /// Supports Unary and Server Streaming RPCs. Client Streaming and Bidi Streaming require HTTP/2
-    /// (use YetAnotherHttpHandler on non-WebGL platforms instead).
+    /// HttpMessageHandler implementation backed by UnityWebRequest, which is there wherever
+    /// Unity runs. A request is sent whole and its response is read while it arrives, which
+    /// carries Unary, Server Streaming and Client Streaming RPCs. A Bidi Streaming call gets
+    /// no response before it has closed its request: for one use WebSocket streaming, or
+    /// HTTP/2 with YetAnotherHttpHandler.
+    /// In a WebGL player prefer WebGLFetchHandler, which is not held to what UnityWebRequest
+    /// can do there.
     /// </summary>
     /// <remarks>
     /// The response is handed over when its body starts to arrive, or when it ends without one,

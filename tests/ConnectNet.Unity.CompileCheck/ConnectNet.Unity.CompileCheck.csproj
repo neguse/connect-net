@@ -1,9 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Compiles generated code the way a Unity project does: C# 9, no ConnectNet.Server. -->
+  <!-- Compiles generated code the way a Unity project does: C# 9, no ConnectNet.Server.
+       Compiles WebGLFetch.cs as well, the way a WebGL player does: the tests replace it with a
+       stand-in for the browser, so nothing else compiles it. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>9.0</LangVersion>
-    <DefineConstants>$(DefineConstants);UNITY_2021_3_OR_NEWER</DefineConstants>
+    <DefineConstants>$(DefineConstants);UNITY_2021_3_OR_NEWER;UNITY_WEBGL</DefineConstants>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
@@ -13,6 +15,7 @@
     <Protobuf Include="../ConnectNet.Tests.Proto/json_mapping.proto" ProtoRoot="../ConnectNet.Tests.Proto" GrpcServices="None" />
     <Compile Include="../ConnectNet.Tests.Proto/GreeterService.connect.cs" />
     <Compile Include="../ConnectNet.Tests.Proto/json_mapping.connect-json.cs" />
+    <Compile Include="../../src/ConnectNet.Client/WebGLFetch.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/ConnectNet/ConnectNet.csproj" />

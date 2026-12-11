@@ -144,11 +144,35 @@ Install YAHA by following its [documentation](https://github.com/Cysharp/YetAnot
 
 #### Unity WebGL
 
-Unity WebGL builds cannot use `SocketsHttpHandler`. Use `UnityWebRequestHandler`, which is backed by `UnityWebRequest` and supports Unary and Server Streaming. It depends on `UnityEngine`, so it is not in `ConnectNet.Client.dll`: copy `src/ConnectNet.Client/UnityWebRequestHandler.cs` into `Assets`.
+Unity WebGL builds cannot use `SocketsHttpHandler`. In a WebGL player use `WebGLFetchHandler`, which sends through the browser's `fetch`. It is not in `ConnectNet.Client.dll`: copy `src/ConnectNet.Client/WebGLFetchHandler.cs` and `WebGLFetch.cs` into `Assets`, and `WebGLFetch.jslib` into `Assets/Plugins`.
+
+```csharp
+var channel = ConnectChannel.ForAddress("https://api.example.com", new ConnectChannelOptions { HttpHandler = new WebGLFetchHandler() });
+var client = new GreeterServiceClient(channel);
+```
+
+`WebGLFetchHandler` runs in a WebGL player only. In the Editor and in other players use another handler, such as `UnityWebRequestHandler` below:
+
+```csharp
+HttpMessageHandler handler = Application.platform == RuntimePlatform.WebGLPlayer
+    ? new WebGLFetchHandler()
+    : new UnityWebRequestHandler();
+```
+
+A response is handed over when its headers arrive, and its body is taken from the browser as it is read: `MaxResponseBytes` refuses an oversized response before the rest of it is received, and a Server Streaming call yields each message when the server sends it. The browser holds back what is not read yet, so a server that sends faster than the player reads is slowed down, and nothing of a response stays in the page after it was read.
+
+The browser decodes a response in the codings it asked for, and the handler leaves `Content-Encoding` out of the response it hands over. A compressor of your own therefore does not apply to Unary responses through this handler.
+
+A redirect is not followed and fails the call. The browser attaches the cookies of the page's own origin to a call that goes there, and none to a call that goes to another origin.
+
+A Client Streaming call goes as it does over HTTP elsewhere: its messages are held in memory until `CloseAndReceiveAsync`, and leave as one request. Bidirectional Streaming is not available on WebGL: a request is sent whole before any of its response is handed over, and the client's WebSocket streaming does not run there.
+
+#### UnityWebRequestHandler
+
+`UnityWebRequestHandler` is backed by `UnityWebRequest` and runs wherever Unity does. It depends on `UnityEngine`, so it is not in `ConnectNet.Client.dll`: copy `src/ConnectNet.Client/UnityWebRequestHandler.cs` into `Assets`.
 
 ```csharp
 var channel = ConnectChannel.ForAddress("https://api.example.com", new ConnectChannelOptions { HttpHandler = new UnityWebRequestHandler() });
-var client = new GreeterServiceClient(channel);
 ```
 
 A response is read while it arrives: `MaxResponseBytes` refuses an oversized response before the rest of it is received, and a Server Streaming call yields each message when the server sends it.
@@ -157,9 +181,9 @@ A response is read while it arrives: `MaxResponseBytes` refuses an oversized res
 
 The body reaches the channel decoded, and the handler leaves `Content-Encoding` out of the response it hands over. Outside WebGL, `UnityWebRequest` decodes `gzip` and `deflate` itself and fails a response with any other `Content-Encoding`; in a WebGL player the browser decodes the codings it asked for. A compressor of your own therefore does not apply to Unary responses through this handler.
 
-In a WebGL player, Unity keeps the bytes of a response in the page until the response ends, whoever has read them. A Server Streaming call that stays open grows the page's memory by everything it has received, so end a stream that is meant to stay open from time to time and call again.
+A request is sent whole, so a Bidirectional Streaming call gets no response before it has closed its request.
 
-Client Streaming and Bidirectional Streaming are not available on WebGL: the browser stack does not expose HTTP/2, and the client's WebSocket streaming does not run there.
+In a WebGL player this handler works within what `UnityWebRequest` gives it there, which is why `WebGLFetchHandler` exists. Unity keeps the bytes of a response in the page until the response ends, whoever has read them, so a Server Streaming call that stays open grows the page's memory by everything it has received. A stream that outruns its reader by more than `MaxBufferedBytes` fails. And a deadline is rounded up to the next second.
 
 ## Streaming
 
@@ -381,7 +405,7 @@ var response = await client.SayHelloAsync(
     new CallOptions { Timeout = TimeSpan.FromSeconds(5) });
 ```
 
-In a Unity WebGL player no timer of the runtime fires, so there `UnityWebRequestHandler` gives the deadline to `UnityWebRequest` as its timeout. That timeout counts whole seconds from the moment the request is sent: on WebGL a deadline is rounded up to the next second.
+In a Unity WebGL player no timer of the runtime fires, so there the handler ends the request at the deadline. `WebGLFetchHandler` does it with the browser's timer. `UnityWebRequestHandler` gives the deadline to `UnityWebRequest` as its timeout, which counts whole seconds from the moment the request is sent: with it a deadline is rounded up to the next second.
 
 ### JSON Codec
 

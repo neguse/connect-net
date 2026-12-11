@@ -14,6 +14,7 @@
     <Project Path="tests/ConnectNet.Tests/ConnectNet.Tests.csproj" />
     <Project Path="tests/ConnectNet.Unity.CompileCheck/ConnectNet.Unity.CompileCheck.csproj" />
     <Project Path="tests/ConnectNet.Unity.StandIn/ConnectNet.Unity.StandIn.csproj" />
+    <Project Path="tests/ConnectNet.Unity.WebGLStandIn/ConnectNet.Unity.WebGLStandIn.csproj" />
     <Project Path="tests/ConnectNet.Conformance.Proto/ConnectNet.Conformance.Proto.csproj" />
     <Project Path="tests/ConnectNet.Conformance/ConnectNet.Conformance.csproj" />
     <Project Path="tests/ConnectNet.Benchmarks/ConnectNet.Benchmarks.csproj" />

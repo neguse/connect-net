@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the handlers the way a Unity project does for a WebGL player (C# 9, UNITY_WEBGL),
+       against stand-ins for the browser and for the UnityEngine types they use, so that tests
+       can drive them without a player. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <DefineConstants>$(DefineConstants);UNITY_2021_3_OR_NEWER;UNITY_WEBGL</DefineConstants>
+    <IsPackable>false</IsPackable>
+    <!-- Unity compiles the handlers without a nullable context. -->
+    <NoWarn>$(NoWarn);CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/ConnectNet.Client/WebGLFetchHandler.cs" />
+    <Compile Include="../../src/ConnectNet.Client/UnityWebRequestHandler.cs" />
+    <Compile Include="../ConnectNet.Unity.StandIn/Engine.cs" />
+    <Compile Include="../ConnectNet.Unity.StandIn/UnityEngine.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ConnectNet.Client/ConnectNet.Client.csproj" />
+  </ItemGroup>
+</Project>
