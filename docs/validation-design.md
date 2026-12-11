@@ -49,6 +49,9 @@ Comprehension macros have lexical bindings that cannot leak into an outer scope.
 Regular expressions use RE2 syntax and semantics, including ASCII shorthand
 classes. .NET regex behavior alone is not a compatibility oracle. Unsupported
 syntax fails at compilation.
+A pattern runs on the regex engine that matches in time linear in the input, as RE2
+does, whenever that engine can run it. A pattern with a word boundary cannot, and runs
+on the backtracking engine under a per-match timeout.
 
 Descriptors are compiled into message plans. The cache is keyed by descriptor
 identity and does not permanently root dynamically loaded descriptors. Recursive

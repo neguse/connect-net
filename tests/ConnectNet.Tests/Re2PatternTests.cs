@@ -162,6 +162,41 @@ public class Re2PatternTests
         Assert.Same(Re2Pattern.GetRegex("^[a-z]+$"), Re2Pattern.GetRegex("^[a-z]+$"));
     }
 
+    // --- RE2 matches in time linear in the input, whatever the pattern ---
+
+    [Theory]
+    [InlineData("^([a-z0-9]+[-.]?)+$")]
+    [InlineData("^(a|aa)+$")]
+    [InlineData(@"^(\w+\s?)*$")]
+    [InlineData("(?i)^(.*a){12}$")]
+    public void PatternThatBacktracks_IsMatchedInLinearTime(string pattern)
+    {
+        // Each of these takes the backtracking engine past its timeout on a few dozen characters.
+        var value = new string('a', 20_000) + "!";
+
+        Assert.False(Matches(pattern, value));
+    }
+
+    [Theory]
+    [InlineData("^[a-z]+$")]
+    [InlineData("^.{1,8}$")]
+    [InlineData(@"^[^\s@]+@[^\s@]+$")]
+    [InlineData(@"^\d{3}-\D+\w\W\s\S$")]
+    [InlineData("(?im)^(?P<name>[[:alpha:]]+)$")]
+    [InlineData(@"(?s)\A.*?\x{1F600}\z")]
+    public void Pattern_RunsOnTheLinearEngine(string pattern)
+    {
+        Assert.True(Re2Pattern.GetRegex(pattern).Options.HasFlag(System.Text.RegularExpressions.RegexOptions.NonBacktracking));
+    }
+
+    [Fact]
+    public void WordBoundary_StaysOnTheBacktrackingEngine()
+    {
+        // The ASCII word boundary is a lookaround, which the linear engine cannot run.
+        Assert.False(Re2Pattern.GetRegex(@"\bfoo\b").Options.HasFlag(System.Text.RegularExpressions.RegexOptions.NonBacktracking));
+        Assert.True(Matches(@"\bfoo\b", "say foo now"));
+    }
+
     // --- the `m` flag is tracked by scope, not detected by a pattern-wide text scan ---
 
     [Fact]
