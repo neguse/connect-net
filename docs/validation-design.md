@@ -98,6 +98,14 @@ successful or partially successful validation. Parsing and checking also bound
 source size, AST size and nesting before the CLR stack can overflow. Recursive
 object graphs must terminate through a checked limit.
 
+Comparing two values, looking a key up and copying a value into a message read what
+they are given, and a comprehension may do any of them once for every item. Each is
+charged for what it reads: a comparison for the text or bytes the two values share and
+for each item of an aggregate it gets to, a lookup or a new map entry for the text of a
+string key, a constructed message for the items and bytes it copies and for a message
+it packs into an `Any` or renders as JSON. Converting a field is not charged: it happens
+once for each message value, so the message bounds it.
+
 The parser's recursion limit does not reach into the bytes a `google.protobuf.Any`
 packs, so the nesting limit also applies to what a rule reads: converting an `Any`
 to a CEL value and comparing messages follow at most 32 nested messages, an unpacked

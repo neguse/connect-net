@@ -140,7 +140,7 @@ internal sealed class QualifiedPathNode : Interpretable
                     continue;
                 for (int i = k; i < _fields.Length; i++)
                 {
-                    value = SelectNode.SelectField(value, _fields[i], Id);
+                    value = SelectNode.SelectField(value, _fields[i], Id, ctx.Budget);
                     if (value.IsError) return value;
                 }
                 return value;
@@ -168,15 +168,15 @@ internal sealed class SelectNode : Interpretable
         ctx.Consume(1);
         var operand = _operand.Eval(ctx);
         if (operand.IsError) return operand;
-        return _testOnly ? TestField(operand, _field, Id) : SelectField(operand, _field, Id);
+        return _testOnly ? TestField(operand, _field, Id, ctx.Budget) : SelectField(operand, _field, Id, ctx.Budget);
     }
 
-    internal static CelValue SelectField(CelValue operand, string field, long id)
+    internal static CelValue SelectField(CelValue operand, string field, long id, EvalBudget budget)
     {
         switch (operand)
         {
             case MapValue map:
-                return map.TryGet(StringValue.Of(field), out var value)
+                return map.TryGet(StringValue.Of(field), budget, out var value)
                     ? value
                     : new ErrorValue("no such key: " + field, id);
             case MessageValue message:
@@ -188,12 +188,12 @@ internal sealed class SelectNode : Interpretable
         }
     }
 
-    internal static CelValue TestField(CelValue operand, string field, long id)
+    internal static CelValue TestField(CelValue operand, string field, long id, EvalBudget budget)
     {
         switch (operand)
         {
             case MapValue map:
-                return BoolValue.Of(map.ContainsKey(StringValue.Of(field)));
+                return BoolValue.Of(map.ContainsKey(StringValue.Of(field), budget));
             case MessageValue message:
                 return message.HasField(field);
             case ErrorValue:
@@ -375,6 +375,9 @@ internal sealed class MapNode : Interpretable
         {
             var k = _keys[i].Eval(ctx);
             if (k.IsError) return k;
+            // Entering a string key reads it.
+            if (k is StringValue text)
+                ctx.Consume(text.Value.Length);
             var v = _values[i].Eval(ctx);
             if (v.IsError) return v;
             entries[i] = new KeyValuePair<CelValue, CelValue>(k, v);
@@ -408,15 +411,18 @@ internal sealed class StructNode : Interpretable
             if (v.IsError) return v;
             values[i] = v;
         }
-        var result = _factory.Create(_fields, values);
+        var result = _factory.Create(_fields, values, ctx.Budget);
         return result is ErrorValue e ? e.WithExprId(Id) : result;
     }
 }
 
-/// <summary>Creates one message type from field names and CEL values; errors for bad fields or values.</summary>
+/// <summary>
+/// Creates one message type from field names and CEL values; errors for bad fields or values.
+/// What the message copies from the values is charged to the budget.
+/// </summary>
 internal interface IMessageFactory
 {
-    CelValue Create(string[] fields, CelValue[] values);
+    CelValue Create(string[] fields, CelValue[] values, EvalBudget budget);
 }
 
 internal sealed class ComprehensionNode : Interpretable

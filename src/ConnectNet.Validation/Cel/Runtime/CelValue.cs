@@ -17,8 +17,12 @@ internal abstract class CelValue
 
     public virtual bool IsError => false;
 
-    /// <summary>CEL equality: heterogeneous numeric equality, NaN never equal, structural for aggregates.</summary>
-    public abstract bool EqualsValue(CelValue other);
+    /// <summary>
+    /// CEL equality: heterogeneous numeric equality, NaN never equal, structural for aggregates.
+    /// What the comparison reads is charged to <paramref name="budget"/>: the text two strings
+    /// of one length share, each item of an aggregate it gets to, a string key it looks up.
+    /// </summary>
+    public abstract bool EqualsValue(CelValue other, EvalBudget budget);
 
     public override string ToString() => TypeName;
 }
@@ -39,7 +43,7 @@ internal sealed class BoolValue : CelValue
 
     public override string TypeName => "bool";
 
-    public override bool EqualsValue(CelValue other) => other is BoolValue b && b.Value == Value;
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other is BoolValue b && b.Value == Value;
 
     public override string ToString() => Value ? "true" : "false";
 }
@@ -67,7 +71,7 @@ internal sealed class IntValue : CelValue
 
     public override string TypeName => "int";
 
-    public override bool EqualsValue(CelValue other) => other switch
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other switch
     {
         IntValue i => i.Value == Value,
         UintValue u => Numeric.CompareIntUint(Value, u.Value) == 0,
@@ -91,7 +95,7 @@ internal sealed class UintValue : CelValue
 
     public override string TypeName => "uint";
 
-    public override bool EqualsValue(CelValue other) => other switch
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other switch
     {
         UintValue u => u.Value == Value,
         IntValue i => Numeric.CompareIntUint(i.Value, Value) == 0,
@@ -115,7 +119,7 @@ internal sealed class DoubleValue : CelValue
 
     public override string TypeName => "double";
 
-    public override bool EqualsValue(CelValue other)
+    public override bool EqualsValue(CelValue other, EvalBudget budget)
     {
         if (double.IsNaN(Value)) return false;
         return other switch
@@ -145,7 +149,8 @@ internal sealed class StringValue : CelValue
 
     public override string TypeName => "string";
 
-    public override bool EqualsValue(CelValue other) => other is StringValue s && string.Equals(s.Value, Value, StringComparison.Ordinal);
+    public override bool EqualsValue(CelValue other, EvalBudget budget) =>
+        other is StringValue s && Charged.Equal<char>(s.Value, Value, budget);
 
     /// <summary>Number of Unicode code points.</summary>
     public int CodePointLength
@@ -179,7 +184,8 @@ internal sealed class BytesValue : CelValue
 
     public override string TypeName => "bytes";
 
-    public override bool EqualsValue(CelValue other) => other is BytesValue b && b.Value.AsSpan().SequenceEqual(Value);
+    public override bool EqualsValue(CelValue other, EvalBudget budget) =>
+        other is BytesValue b && Charged.Equal<byte>(b.Value, Value, budget);
 
     public override string ToString() => "b\"" + Encoding.UTF8.GetString(Value) + "\"";
 }
@@ -194,7 +200,7 @@ internal sealed class NullValue : CelValue
 
     public override string TypeName => "null_type";
 
-    public override bool EqualsValue(CelValue other) => other is NullValue;
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other is NullValue;
 
     public override string ToString() => "null";
 }
@@ -225,7 +231,7 @@ internal sealed class TypeValue : CelValue
 
     public override string TypeName => "type";
 
-    public override bool EqualsValue(CelValue other) => other is TypeValue t && string.Equals(t.Name, Name, StringComparison.Ordinal);
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other is TypeValue t && string.Equals(t.Name, Name, StringComparison.Ordinal);
 
     /// <summary>The type value for a checker type, by its runtime name.</summary>
     public static TypeValue Of(CelType type) => type.Kind switch
@@ -266,7 +272,7 @@ internal sealed class DurationValue : CelValue
 
     public override string TypeName => "google.protobuf.Duration";
 
-    public override bool EqualsValue(CelValue other) => other is DurationValue d && d.Nanoseconds == Nanoseconds;
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other is DurationValue d && d.Nanoseconds == Nanoseconds;
 
     public override string ToString() => "duration(\"" + GoFormat.FormatDuration(Nanoseconds) + "\")";
 }
@@ -295,7 +301,7 @@ internal sealed class TimestampValue : CelValue
 
     public override string TypeName => "google.protobuf.Timestamp";
 
-    public override bool EqualsValue(CelValue other) => other is TimestampValue t && t.Seconds == Seconds && t.Nanos == Nanos;
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => other is TimestampValue t && t.Seconds == Seconds && t.Nanos == Nanos;
 
     public int CompareTo(TimestampValue other)
     {
@@ -327,7 +333,7 @@ internal sealed class ErrorValue : CelValue
 
     public override string TypeName => "error";
 
-    public override bool EqualsValue(CelValue other) => false;
+    public override bool EqualsValue(CelValue other, EvalBudget budget) => false;
 
     public static ErrorValue NoSuchOverload(string function, IReadOnlyList<CelValue> args)
     {
@@ -376,21 +382,23 @@ internal sealed class ListValue : CelValue
 
     public override string TypeName => "list";
 
-    public override bool EqualsValue(CelValue other)
+    public override bool EqualsValue(CelValue other, EvalBudget budget)
     {
         if (other is not ListValue l || l.Count != Count) return false;
         for (int i = 0; i < Count; i++)
         {
-            if (!Elements[i].EqualsValue(l.Elements[i])) return false;
+            budget.Consume(1);
+            if (!Elements[i].EqualsValue(l.Elements[i], budget)) return false;
         }
         return true;
     }
 
-    public bool Contains(CelValue elem)
+    /// <summary>Whether an item equals <paramref name="elem"/>. The caller charges for the items; each comparison charges for what it reads.</summary>
+    public bool Contains(CelValue elem, EvalBudget budget)
     {
         for (int i = 0; i < Count; i++)
         {
-            if (elem.EqualsValue(Elements[i])) return true;
+            if (elem.EqualsValue(Elements[i], budget)) return true;
         }
         return false;
     }
@@ -540,9 +548,10 @@ internal sealed class MapValue : CelValue
 
     public override string TypeName => "map";
 
-    public bool TryGet(CelValue key, out CelValue value)
+    /// <summary>The value at a key. Looking a string up reads it, which is charged to <paramref name="budget"/>.</summary>
+    public bool TryGet(CelValue key, EvalBudget budget, out CelValue value)
     {
-        if (MapKey.TryFromValue(key, out var mk) && _index.TryGetValue(mk, out var i))
+        if (Find(key, budget, out var i))
         {
             value = _values[i];
             return true;
@@ -551,15 +560,29 @@ internal sealed class MapValue : CelValue
         return false;
     }
 
-    public bool ContainsKey(CelValue key) => MapKey.TryFromValue(key, out var mk) && _index.ContainsKey(mk);
+    /// <summary>Whether a key is present. Looking a string up reads it, which is charged to <paramref name="budget"/>.</summary>
+    public bool ContainsKey(CelValue key, EvalBudget budget) => Find(key, budget, out _);
 
-    public override bool EqualsValue(CelValue other)
+    private bool Find(CelValue key, EvalBudget budget, out int index)
+    {
+        if (!MapKey.TryFromValue(key, out var mk))
+        {
+            index = -1;
+            return false;
+        }
+        if (key is StringValue text)
+            budget.Consume(text.Value.Length);
+        return _index.TryGetValue(mk, out index);
+    }
+
+    public override bool EqualsValue(CelValue other, EvalBudget budget)
     {
         if (other is not MapValue m || m.Count != Count) return false;
         foreach (var entry in Entries)
         {
-            if (!m.TryGet(entry.Key, out var otherValue)) return false;
-            if (!entry.Value.EqualsValue(otherValue)) return false;
+            budget.Consume(1);
+            if (!m.TryGet(entry.Key, budget, out var otherValue)) return false;
+            if (!entry.Value.EqualsValue(otherValue, budget)) return false;
         }
         return true;
     }
@@ -604,7 +627,7 @@ internal sealed class EnumValue : CelValue
 
     public override string TypeName => EnumTypeName;
 
-    public override bool EqualsValue(CelValue other) =>
+    public override bool EqualsValue(CelValue other, EvalBudget budget) =>
         other is EnumValue e && e.Number == Number && string.Equals(e.EnumTypeName, EnumTypeName, StringComparison.Ordinal);
 
     public override string ToString() => EnumTypeName + "(" + Number.ToString(CultureInfo.InvariantCulture) + ")";

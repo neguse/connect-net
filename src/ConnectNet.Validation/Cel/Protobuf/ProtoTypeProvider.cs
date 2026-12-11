@@ -276,7 +276,7 @@ internal sealed class ProtoTypeProvider : TypeProvider, IMessageFactoryProvider
             _descriptor = descriptor;
         }
 
-        public CelValue Create(string[] fields, CelValue[] values)
+        public CelValue Create(string[] fields, CelValue[] values, EvalBudget budget)
         {
             var message = _descriptor.Parser.ParseFrom(Array.Empty<byte>());
             for (int i = 0; i < fields.Length; i++)
@@ -284,7 +284,7 @@ internal sealed class ProtoTypeProvider : TypeProvider, IMessageFactoryProvider
                 var field = _provider.FindField(_descriptor, fields[i]);
                 if (field == null)
                     return new ErrorValue("no such field '" + fields[i] + "' in " + _descriptor.FullName);
-                var error = ProtoValues.SetField(_provider, message, field, values[i]);
+                var error = ProtoValues.SetField(_provider, message, field, values[i], budget);
                 if (error != null)
                     return error;
             }

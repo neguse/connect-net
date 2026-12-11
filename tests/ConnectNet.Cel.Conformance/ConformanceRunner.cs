@@ -413,9 +413,9 @@ internal static class ConformanceRunner
                 return true;
             }
             case MessageValue:
-                return expected.EqualsValue(actual);
+                return expected.EqualsValue(actual, new EvalBudget(long.MaxValue));
             default:
-                return expected.GetType() == actual.GetType() && expected.EqualsValue(actual);
+                return expected.GetType() == actual.GetType() && expected.EqualsValue(actual, new EvalBudget(long.MaxValue));
         }
     }
 

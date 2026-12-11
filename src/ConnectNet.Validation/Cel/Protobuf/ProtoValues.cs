@@ -279,8 +279,12 @@ internal static class ProtoValues
 
     // ---- CEL -> protobuf ----
 
-    /// <summary>Assigns a CEL value to a field; returns an error value instead of throwing.</summary>
-    public static ErrorValue? SetField(ProtoTypeProvider provider, IMessage message, FieldDescriptor field, CelValue value)
+    /// <summary>
+    /// Assigns a CEL value to a field; returns an error value instead of throwing. What the
+    /// field copies is charged to <paramref name="budget"/>: the items of a list or map, the
+    /// text of a map's string keys, bytes, and a message that is packed or rendered as JSON.
+    /// </summary>
+    public static ErrorValue? SetField(ProtoTypeProvider provider, IMessage message, FieldDescriptor field, CelValue value, EvalBudget budget)
     {
         var accessor = field.Accessor;
         if (field.IsMap)
@@ -290,15 +294,19 @@ internal static class ProtoValues
             var dict = (IDictionary)accessor.GetValue(message);
             var keyField = field.MessageType.FindFieldByNumber(1);
             var valueField = field.MessageType.FindFieldByNumber(2);
+            budget.Consume(map.Count);
             foreach (var entry in map.Entries)
             {
-                var key = ToClr(provider, keyField, entry.Key, out var error);
+                var key = ToClr(provider, keyField, entry.Key, budget, out var error);
                 if (error != null) return error;
                 // Null values for message-typed entries are pruned, except for JSON and Any values.
                 if (entry.Value is NullValue && PrunesNull(valueField))
                     continue;
-                var val = ToClr(provider, valueField, entry.Value, out error);
+                var val = ToClr(provider, valueField, entry.Value, budget, out error);
                 if (error != null) return error;
+                // Entering a string key reads it.
+                if (key is string text)
+                    budget.Consume(text.Length);
                 dict[key!] = val;
             }
             return null;
@@ -308,11 +316,12 @@ internal static class ProtoValues
             if (value is not ListValue list)
                 return TypeMismatch(field, value);
             var target = (IList)accessor.GetValue(message);
+            budget.Consume(list.Count);
             foreach (var element in list.Elements)
             {
                 if (element is NullValue && PrunesNull(field))
                     continue;
-                var val = ToClr(provider, field, element, out var error);
+                var val = ToClr(provider, field, element, budget, out var error);
                 if (error != null) return error;
                 target.Add(val);
             }
@@ -323,7 +332,7 @@ internal static class ProtoValues
             // null leaves message, wrapper, timestamp and duration fields unset.
             return null;
         }
-        var clr = ToClr(provider, field, value, out var err);
+        var clr = ToClr(provider, field, value, budget, out var err);
         if (err != null) return err;
         if (clr == null)
             return null;
@@ -350,7 +359,7 @@ internal static class ProtoValues
         new("range error: value " + value + " does not fit field '" + field.Name + "' of type '" + field.FieldType + "'");
 
     /// <summary>Converts a singular CEL value to the CLR representation of a field.</summary>
-    private static object? ToClr(ProtoTypeProvider provider, FieldDescriptor field, CelValue value, out ErrorValue? error)
+    private static object? ToClr(ProtoTypeProvider provider, FieldDescriptor field, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         switch (field.FieldType)
@@ -362,7 +371,7 @@ internal static class ProtoValues
                 if (value is StringValue s) return s.Value;
                 break;
             case FieldType.Bytes:
-                if (value is BytesValue by) return ByteString.CopyFrom(by.Value);
+                if (value is BytesValue by) return CopyOf(by, budget);
                 break;
             case FieldType.Double:
                 if (value is DoubleValue d) return d.Value;
@@ -416,13 +425,20 @@ internal static class ProtoValues
             }
             case FieldType.Message:
             case FieldType.Group:
-                return ToMessageField(provider, field, value, out error);
+                return ToMessageField(provider, field, value, budget, out error);
         }
         error = TypeMismatch(field, value);
         return null;
     }
 
-    private static object? ToMessageField(ProtoTypeProvider provider, FieldDescriptor field, CelValue value, out ErrorValue? error)
+    /// <summary>The bytes of a value as a field holds them, which is a copy.</summary>
+    private static ByteString CopyOf(BytesValue bytes, EvalBudget budget)
+    {
+        budget.Consume(bytes.Value.Length);
+        return ByteString.CopyFrom(bytes.Value);
+    }
+
+    private static object? ToMessageField(ProtoTypeProvider provider, FieldDescriptor field, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         var type = field.MessageType;
@@ -431,26 +447,26 @@ internal static class ProtoValues
             // C# represents wrapper fields as nullable primitives; maps and lists hold the primitive.
             if (value is NullValue) return null;
             var inner = type.FindFieldByNumber(1);
-            return ToClr(provider, inner, value, out error);
+            return ToClr(provider, inner, value, budget, out error);
         }
-        var message = ToMessage(provider, type, value, out error);
+        var message = ToMessage(provider, type, value, budget, out error);
         return message;
     }
 
     /// <summary>Builds a message of the given type from a CEL value (identity for messages, packing for the well-known types).</summary>
-    public static IMessage? ToMessage(ProtoTypeProvider provider, MessageDescriptor type, CelValue value, out ErrorValue? error)
+    public static IMessage? ToMessage(ProtoTypeProvider provider, MessageDescriptor type, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         switch (type.FullName)
         {
             case "google.protobuf.Any":
-                return ToAny(provider, value, out error);
+                return ToAny(provider, value, budget, out error);
             case "google.protobuf.Value":
-                return ToJsonValue(provider, value, out error);
+                return ToJsonValue(provider, value, budget, out error);
             case "google.protobuf.Struct":
-                return ToStruct(provider, value, out error);
+                return ToStruct(provider, value, budget, out error);
             case "google.protobuf.ListValue":
-                return ToListValue(provider, value, out error);
+                return ToListValue(provider, value, budget, out error);
             case "google.protobuf.Timestamp":
                 if (value is TimestampValue ts) return new Wkt.Timestamp { Seconds = ts.Seconds, Nanos = ts.Nanos };
                 if (value is NullValue) return null;
@@ -460,7 +476,7 @@ internal static class ProtoValues
                 if (value is NullValue) return null;
                 break;
             case "google.protobuf.BoolValue": if (value is BoolValue b) return new Wkt.BoolValue { Value = b.Value }; break;
-            case "google.protobuf.BytesValue": if (value is BytesValue by) return new Wkt.BytesValue { Value = ByteString.CopyFrom(by.Value) }; break;
+            case "google.protobuf.BytesValue": if (value is BytesValue by) return new Wkt.BytesValue { Value = CopyOf(by, budget) }; break;
             case "google.protobuf.DoubleValue": if (value is DoubleValue d) return new Wkt.DoubleValue { Value = d.Value }; break;
             case "google.protobuf.FloatValue": if (value is DoubleValue f) return new Wkt.FloatValue { Value = (float)f.Value }; break;
             case "google.protobuf.Int32Value":
@@ -491,14 +507,14 @@ internal static class ProtoValues
         return null;
     }
 
-    private static Wkt.Any? ToAny(ProtoTypeProvider provider, CelValue value, out ErrorValue? error)
+    private static Wkt.Any? ToAny(ProtoTypeProvider provider, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         IMessage? inner = value switch
         {
             ProtoMessageValue pm => pm.Message,
             BoolValue b => new Wkt.BoolValue { Value = b.Value },
-            BytesValue by => new Wkt.BytesValue { Value = ByteString.CopyFrom(by.Value) },
+            BytesValue by => new Wkt.BytesValue { Value = CopyOf(by, budget) },
             DoubleValue d => new Wkt.DoubleValue { Value = d.Value },
             IntValue i => new Wkt.Int64Value { Value = i.Value },
             UintValue u => new Wkt.UInt64Value { Value = u.Value },
@@ -506,8 +522,8 @@ internal static class ProtoValues
             TimestampValue ts => new Wkt.Timestamp { Seconds = ts.Seconds, Nanos = ts.Nanos },
             DurationValue dur => new Wkt.Duration { Seconds = dur.Seconds, Nanos = dur.Nanos },
             NullValue => Wkt.Value.ForNull(),
-            ListValue l => ToListValue(provider, l, out error),
-            MapValue m => ToStruct(provider, m, out error),
+            ListValue l => ToListValue(provider, l, budget, out error),
+            MapValue m => ToStruct(provider, m, budget, out error),
             _ => null,
         };
         if (error != null)
@@ -517,10 +533,14 @@ internal static class ProtoValues
             error = new ErrorValue("unsupported conversion from '" + value.TypeName + "' to google.protobuf.Any");
             return null;
         }
-        return inner is Wkt.Any any ? any : Wkt.Any.Pack(inner);
+        if (inner is Wkt.Any any)
+            return any;
+        // Packing writes the whole message out.
+        budget.Consume(inner.CalculateSize());
+        return Wkt.Any.Pack(inner);
     }
 
-    private static Wkt.Value? ToJsonValue(ProtoTypeProvider provider, CelValue value, out ErrorValue? error)
+    private static Wkt.Value? ToJsonValue(ProtoTypeProvider provider, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         switch (value)
@@ -537,15 +557,17 @@ internal static class ProtoValues
                     ? Wkt.Value.ForNumber(u.Value)
                     : Wkt.Value.ForString(u.Value.ToString(CultureInfo.InvariantCulture));
             case StringValue s: return Wkt.Value.ForString(s.Value);
-            case BytesValue by: return Wkt.Value.ForString(Convert.ToBase64String(by.Value));
+            case BytesValue by:
+                budget.Consume(by.Value.Length);
+                return Wkt.Value.ForString(Convert.ToBase64String(by.Value));
             case ListValue l:
             {
-                var lv = ToListValue(provider, l, out error);
+                var lv = ToListValue(provider, l, budget, out error);
                 return lv == null ? null : new Wkt.Value { ListValue = lv };
             }
             case MapValue m:
             {
-                var st = ToStruct(provider, m, out error);
+                var st = ToStruct(provider, m, budget, out error);
                 return st == null ? null : Wkt.Value.ForStruct(st);
             }
             case TimestampValue ts: return Wkt.Value.ForString(GoFormat.FormatTimestamp(ts));
@@ -553,7 +575,8 @@ internal static class ProtoValues
             case EnumValue e: return Wkt.Value.ForNumber(e.Number);
             case ProtoMessageValue pm:
             {
-                // Through the canonical JSON mapping of the message.
+                // Through the canonical JSON mapping of the message, which writes all of it out.
+                budget.Consume(pm.Message.CalculateSize());
                 try
                 {
                     var formatter = new JsonFormatter(JsonFormatter.Settings.Default.WithTypeRegistry(provider.TypeRegistry));
@@ -577,7 +600,7 @@ internal static class ProtoValues
         }
     }
 
-    private static Wkt.Struct? ToStruct(ProtoTypeProvider provider, CelValue value, out ErrorValue? error)
+    private static Wkt.Struct? ToStruct(ProtoTypeProvider provider, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         if (value is not MapValue map)
@@ -586,6 +609,7 @@ internal static class ProtoValues
             return null;
         }
         var st = new Wkt.Struct();
+        budget.Consume(map.Count);
         foreach (var entry in map.Entries)
         {
             if (entry.Key is not StringValue key)
@@ -593,14 +617,16 @@ internal static class ProtoValues
                 error = new ErrorValue("unsupported map key type '" + entry.Key.TypeName + "' for google.protobuf.Struct");
                 return null;
             }
-            var v = ToJsonValue(provider, entry.Value, out error);
+            var v = ToJsonValue(provider, entry.Value, budget, out error);
             if (error != null) return null;
+            // Entering a key reads it.
+            budget.Consume(key.Value.Length);
             st.Fields[key.Value] = v;
         }
         return st;
     }
 
-    private static Wkt.ListValue? ToListValue(ProtoTypeProvider provider, CelValue value, out ErrorValue? error)
+    private static Wkt.ListValue? ToListValue(ProtoTypeProvider provider, CelValue value, EvalBudget budget, out ErrorValue? error)
     {
         error = null;
         if (value is not ListValue list)
@@ -609,9 +635,10 @@ internal static class ProtoValues
             return null;
         }
         var lv = new Wkt.ListValue();
+        budget.Consume(list.Count);
         foreach (var element in list.Elements)
         {
-            var v = ToJsonValue(provider, element, out error);
+            var v = ToJsonValue(provider, element, budget, out error);
             if (error != null) return null;
             lv.Values.Add(v);
         }

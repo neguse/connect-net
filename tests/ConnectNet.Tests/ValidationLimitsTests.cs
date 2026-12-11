@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using ConnectNet.Tests.Proto;
 using ConnectNet.Validation;
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
 using Xunit;
 
 namespace ConnectNet.Tests;
@@ -40,6 +42,28 @@ public class ValidationLimitsTests
 
         Assert.True(new ProtoValidator().Validate(msg).IsValid);
         var ex = Assert.Throws<ValidationEvaluationException>(() => WithBudget(1000).Validate(msg));
+        Assert.Contains("budget", ex.Message);
+    }
+
+    [Fact]
+    public void Comparison_IsChargedToTheBudget()
+    {
+        // names.not_payload compares every name with the payload's. Each name here is the
+        // payload's until its last character, so each comparison reads all of it.
+        const int length = 10_000;
+        ReselectedFieldsTestMessage WithNames(int count)
+        {
+            var msg = new ReselectedFieldsTestMessage
+            {
+                Data = ByteString.CopyFrom(new byte[length]),
+                Payload = Any.Pack(new StringTestMessage { Name = new string('n', length) }),
+            };
+            msg.Names.AddRange(Enumerable.Repeat(new string('n', length - 1) + "x", count));
+            return msg;
+        }
+
+        Assert.True(new ProtoValidator().Validate(WithNames(20)).IsValid);
+        var ex = Assert.Throws<ValidationEvaluationException>(() => new ProtoValidator().Validate(WithNames(2_000)));
         Assert.Contains("budget", ex.Message);
     }
 
