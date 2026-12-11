@@ -125,6 +125,46 @@ public class ClientRequestMetadataTests
         Assert.Empty(handler.Seen);
     }
 
+    private static readonly string[] NotTheCallers =
+    {
+        // Headers of the request body, which the request headers do not take.
+        "Content-Type", "content-length", "Content-Encoding",
+        // A header the call sets itself.
+        "Connect-Timeout-Ms", "connect-timeout-ms",
+    };
+
+    public static IEnumerable<object[]> KindsAndNamesNotTheCallers() =>
+        from kind in Kinds
+        from name in NotTheCallers
+        select new object[] { kind, name };
+
+    [Theory]
+    [MemberData(nameof(KindsAndNamesNotTheCallers))]
+    public async Task MetadataNamedAfterAHeaderOfTheCall_IsRefusedBeforeSending(string kind, string name)
+    {
+        var handler = new RecordingHandler();
+        using var channel = ConnectChannel.ForAddress("https://example.com", new ConnectChannelOptions { HttpHandler = handler });
+        var options = new CallOptions { Timeout = TimeSpan.FromSeconds(30), Headers = { ["x-before"] = "1", [name] = "1" } };
+
+        var ex = await Assert.ThrowsAsync<ConnectException>(() => CallAsync(kind, channel, options));
+
+        Assert.Equal(ConnectCode.InvalidArgument, ex.Code);
+        Assert.Empty(handler.Seen);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllKinds))]
+    public async Task MetadataNamesThatDifferInCase_AreOneHeaderWithTwoValues(string kind)
+    {
+        var handler = new RecordingHandler();
+        using var channel = ConnectChannel.ForAddress("https://example.com", new ConnectChannelOptions { HttpHandler = handler });
+        var options = new CallOptions { Headers = { ["x-tag"] = "a", ["X-Tag"] = "b" } };
+
+        await CallAsync(kind, channel, options);
+
+        Assert.Equal(new[] { "a", "b" }, Assert.Single(handler.Seen).GetValues("x-tag").OrderBy(v => v));
+    }
+
     [Theory]
     [MemberData(nameof(AllKinds))]
     public async Task Metadata_IsSentAsGiven(string kind)
