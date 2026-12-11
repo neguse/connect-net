@@ -40,8 +40,8 @@ internal sealed class CelEvaluationException : Exception
 
 /// <summary>
 /// Per-evaluation state: the bindings, comprehension variable slots, the evaluation budget and
-/// cancellation. The budget counts operations, loop iterations and produced aggregate sizes so
-/// that no input can drive unbounded work.
+/// cancellation. The budget counts operations, loop iterations, the text a function reads and
+/// produced aggregate sizes so that no input can drive unbounded work.
 /// </summary>
 internal sealed class EvalContext
 {
@@ -77,9 +77,9 @@ internal sealed class EvalContext
 }
 
 /// <summary>
-/// The work one evaluation may do: operations, loop iterations and produced aggregate sizes
-/// are charged against it, and it carries the cancellation token. Sharing one budget across
-/// several programs bounds them together.
+/// The work one evaluation may do: operations, loop iterations, the text a function reads
+/// and produced aggregate sizes are charged against it, and it carries the cancellation
+/// token. Sharing one budget across several programs bounds them together.
 /// </summary>
 internal sealed class EvalBudget
 {
