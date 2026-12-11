@@ -322,7 +322,7 @@ public sealed class ConnectChannel : IDisposable
             }
             return await SendUnaryPostCoreAsync<TRes>(procedure, request, options, scope.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ClientCallScope.ShouldNormalize(ex))
+        catch (Exception ex) when (scope.ShouldNormalize(ex))
         {
             throw scope.Normalize(ex);
         }
@@ -386,6 +386,7 @@ public sealed class ConnectChannel : IDisposable
             // ResponseHeadersRead keeps HttpClient from buffering the entire body before
             // ReadBoundedAsync can enforce MaxResponseBytes.
             using var httpResponse = await _httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            using var ended = ClientCallScope.EndOnCancel(httpResponse, ct);
 
             // Extract response headers and Trailer-* headers only if the caller cares.
             if (options != null)
@@ -536,6 +537,7 @@ public sealed class ConnectChannel : IDisposable
         // ResponseHeadersRead keeps HttpClient from buffering the entire body before
         // ReadBoundedAsync can enforce MaxResponseBytes.
         using var httpResponse = await _httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var ended = ClientCallScope.EndOnCancel(httpResponse, ct);
 
         // Extract response headers and Trailer-* headers early so they are available even on error
         if (options != null)
@@ -671,7 +673,7 @@ public sealed class ConnectChannel : IDisposable
                     yield break;
                 current = enumerator.Current;
             }
-            catch (Exception ex) when (ClientCallScope.ShouldNormalize(ex))
+            catch (Exception ex) when (scope.ShouldNormalize(ex))
             {
                 throw scope.Normalize(ex);
             }
@@ -739,6 +741,7 @@ public sealed class ConnectChannel : IDisposable
         }
 
         using var httpResponse = await _httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var ended = ClientCallScope.EndOnCancel(httpResponse, ct);
 
         // Extract response headers early so they are available even on error
         if (options != null)
@@ -1029,6 +1032,10 @@ public sealed class ConnectChannel : IDisposable
                 scratch.AsSpan(0, n).CopyTo(dest);
                 destination.Advance(n);
             }
+
+            // A response that was ended for a canceled call can report the end of its body
+            // instead of a failure. What was read up to there is not the body.
+            ct.ThrowIfCancellationRequested();
         }
         finally
         {

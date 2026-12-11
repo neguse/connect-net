@@ -78,7 +78,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
             await Envelope.WriteAsync(requestStream, flags, data, _ct).ConfigureAwait(false);
             await requestStream.FlushAsync(_ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ClientCallScope.ShouldNormalize(ex))
+        catch (Exception ex) when (_scope.ShouldNormalize(ex))
         {
             throw _scope.Normalize(ex);
         }
@@ -180,9 +180,9 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
                     yield break;
                 current = enumerator.Current;
             }
-            catch (Exception ex) when (ClientCallScope.ShouldNormalize(ex))
+            catch (Exception ex) when (_scope.ShouldNormalize(ex, ct))
             {
-                throw _scope.Normalize(ex);
+                throw _scope.Normalize(ex, ct);
             }
             yield return current;
         }
@@ -203,6 +203,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
 
         // Wait for response
         using var httpResponse = await _responseTask!.ConfigureAwait(false);
+        using var ended = ClientCallScope.EndOnCancel(httpResponse, linkedCt);
 
         // Extract response headers early so they are available even on error
         if (_options != null)
@@ -328,7 +329,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
             await EnsureRequestStartedAsync().ConfigureAwait(false);
             await _responseTask!.ConfigureAwait(false);
         }
-        catch (Exception ex) when (ClientCallScope.ShouldNormalize(ex))
+        catch (Exception ex) when (_scope.ShouldNormalize(ex))
         {
             throw _scope.Normalize(ex);
         }

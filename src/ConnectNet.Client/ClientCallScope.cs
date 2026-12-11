@@ -16,7 +16,8 @@ namespace ConnectNet.Client;
 /// <see cref="ConnectCode.Canceled"/>, a request that fails or a connection that ends part
 /// way through the response to <see cref="ConnectCode.Unavailable"/>, and a message that
 /// does not decode to <see cref="ConnectCode.InvalidArgument"/>. Existing
-/// <see cref="ConnectException"/>s pass through untouched.
+/// <see cref="ConnectException"/>s pass through untouched, unless the call was canceled
+/// or its deadline has passed: such a call ends as that, whatever its last operation reports.
 /// </summary>
 internal sealed class ClientCallScope : IDisposable
 {
@@ -53,21 +54,37 @@ internal sealed class ClientCallScope : IDisposable
         _timerCts != null
         && (_timerCts.IsCancellationRequested || Stopwatch.GetTimestamp() >= _deadlineTimestamp);
 
+    /// <summary>
+    /// Ends a response when the call is canceled, so that a read of its body that is waiting
+    /// fails at once. The handler is not relied on to end that read for the token: Unity's on
+    /// IL2CPP leaves it waiting until the server sends something.
+    /// </summary>
+    public static CancellationTokenRegistration EndOnCancel(HttpResponseMessage response, CancellationToken ct)
+        => ct.Register(static state => ((HttpResponseMessage)state!).Dispose(), response);
+
     /// <summary>Exception filter companion for <see cref="Normalize"/>.</summary>
-    public static bool ShouldNormalize(Exception ex)
-        => ex is OperationCanceledException || ex is HttpRequestException || ex is IOException
+    /// <param name="operation">A token the failed operation ran under besides the call's own.</param>
+    public bool ShouldNormalize(Exception ex, CancellationToken operation = default)
+        => Over(operation)
+            || ex is OperationCanceledException || ex is HttpRequestException || ex is IOException
             || ex is FormatException || ex is JsonException;
 
-    public Exception Normalize(Exception ex)
+    /// <param name="operation">A token the failed operation ran under besides the call's own.</param>
+    public Exception Normalize(Exception ex, CancellationToken operation = default)
     {
+        // A call that is over has its response ended under it. What its last operation reports
+        // then is what that left behind: a read that failed, a body that seems to stop.
+        if (ex is OperationCanceledException || Over(operation))
+        {
+            return DeadlineExpired
+                ? new ConnectException(ConnectCode.DeadlineExceeded, "the call deadline was exceeded")
+                : new ConnectException(ConnectCode.Canceled, "the call was canceled");
+        }
+
         switch (ex)
         {
             case ConnectException:
                 return ex;
-            case OperationCanceledException when DeadlineExpired:
-                return new ConnectException(ConnectCode.DeadlineExceeded, "the call deadline was exceeded");
-            case OperationCanceledException:
-                return new ConnectException(ConnectCode.Canceled, "the call was canceled");
             case HttpRequestException:
                 return new ConnectException(ConnectCode.Unavailable, $"transport error: {ex.Message}", ex);
             // A message that does not decode. Google.Protobuf's two exceptions derive from
@@ -83,6 +100,11 @@ internal sealed class ClientCallScope : IDisposable
                 return ex;
         }
     }
+
+    // Canceled, or out of time. The clock is asked besides the token because the timer behind
+    // the token does not fire on every runtime: on Unity WebGL none does.
+    private bool Over(CancellationToken operation)
+        => Token.IsCancellationRequested || operation.IsCancellationRequested || DeadlineExpired;
 
     public void Dispose()
     {

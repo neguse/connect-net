@@ -104,6 +104,12 @@ it as `IAsyncEnumerable<T>` (server streaming) or `ClientStreamCall` / `BidiStre
 
 Deadlines are not only propagated to the server via `Connect-Timeout-Ms` but also enforced locally on the
 client; expiry is classified as `ConnectCode.DeadlineExceeded` even when racing a caller-side cancel.
+When the deadline passes or the caller cancels, the client also disposes the response, so a read of the
+body that is waiting ends then even on a handler that does not end it for its token, as the default handler
+of a Unity IL2CPP player does not. A call that has been canceled or is past its deadline ends as `Canceled`
+or `DeadlineExceeded`, whatever its last operation reports: a failed read, the end of the body, or a
+handler's own timeout. The deadline is read off the clock as well as the timer, because no timer fires on
+Unity WebGL.
 
 `ClientStreamCall` and `BidiStreamCall` are abstract: the channel returns the HTTP implementation
 (`HttpClientStreamCall` / `HttpBidiStreamCall`) or, with `ConnectChannelOptions.WebSocket.Enabled`, the
