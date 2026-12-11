@@ -110,7 +110,8 @@ internal static class WebSocketHandshake
 #else
     /// <summary>
     /// On .NET Standard the WebSocket performs the handshake itself. Unity's does not follow
-    /// redirects, and reports a refused handshake without its status.
+    /// redirects, and reports a refused handshake without its status. A .NET runtime older
+    /// than 8 runs this build too, and its WebSocket follows redirects with no option to stop it.
     /// </summary>
     internal static Task ConnectAsync(ClientWebSocket socket, Uri uri, int maxResponseBytes, CancellationToken ct)
         => socket.ConnectAsync(uri, ct);
