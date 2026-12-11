@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -7,6 +9,8 @@ using ConnectNet.Client;
 using ConnectNet.Server;
 using ConnectNet.Tests.Proto;
 using Google.Protobuf;
+using Google.Protobuf.Reflection;
+using Google.Protobuf.WellKnownTypes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -20,6 +24,109 @@ namespace ConnectNet.Tests;
 public class JsonCodecTests
 {
     private readonly JsonCodec _codec = new();
+
+    private static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
+
+    private static bool Accepts(Func<object> parse)
+    {
+        try
+        {
+            parse();
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidProtocolBufferException || ex is InvalidJsonException || ex is FormatException)
+        {
+            return false;
+        }
+    }
+
+    // DescriptorProto, Struct, Value and Any have no generated JSON code, so Google.Protobuf
+    // parses them. The parser a server calls takes the message type as a MessageParser.
+
+    [Theory]
+    [InlineData(10, true)]
+    [InlineData(40, false)]
+    [InlineData(90, false)]
+    [InlineData(200, false)]
+    public void MessageWithoutGeneratedJson_IsHeldToTheRecursionLimit(int depth, bool accepted)
+    {
+        var json = Utf8(string.Concat(Enumerable.Repeat("{\"nestedType\":[", depth)) + "{}" + string.Concat(Enumerable.Repeat("]}", depth)));
+
+        Assert.Equal(accepted, Accepts(() => _codec.Deserialize<DescriptorProto>(json)));
+        Assert.Equal(accepted, Accepts(() => _codec.Deserialize(json, DescriptorProto.Parser)));
+    }
+
+    [Fact]
+    public void MessageWithoutGeneratedJson_IsAcceptedToTheSameDepthHoweverItIsParsed()
+    {
+        for (int depth = 1; depth <= 120; depth++)
+        {
+            var messages = Utf8(string.Concat(Enumerable.Repeat("{\"nestedType\":[", depth)) + "{}" + string.Concat(Enumerable.Repeat("]}", depth)));
+            Assert.Equal(
+                Accepts(() => _codec.Deserialize<DescriptorProto>(messages)),
+                Accepts(() => _codec.Deserialize(messages, DescriptorProto.Parser)));
+
+            var objects = Utf8(string.Concat(Enumerable.Repeat("{\"a\":", depth)) + "1" + new string('}', depth));
+            Assert.Equal(
+                Accepts(() => _codec.Deserialize<Struct>(objects)),
+                Accepts(() => _codec.Deserialize(objects, Struct.Parser)));
+
+            var arrays = Utf8(new string('[', depth) + new string(']', depth));
+            Assert.Equal(
+                Accepts(() => _codec.Deserialize<Value>(arrays)),
+                Accepts(() => _codec.Deserialize(arrays, Value.Parser)));
+        }
+    }
+
+    [Fact]
+    public void MessageWithoutGeneratedJson_IgnoresUnknownFields()
+    {
+        var json = Utf8("{\"name\":\"a\",\"notAField\":{\"x\":[1]}}");
+
+        Assert.Equal("a", _codec.Deserialize<DescriptorProto>(json).Name);
+        Assert.Equal("a", ((DescriptorProto)_codec.Deserialize(json, DescriptorProto.Parser)).Name);
+    }
+
+    [Fact]
+    public void MessageWithoutGeneratedJson_ResolvesAnyThroughTheCodecsRegistry()
+    {
+        var codec = new JsonCodec(TypeRegistry.FromMessages(HelloRequest.Descriptor));
+        var json = Utf8("{\"@type\":\"type.googleapis.com/" + HelloRequest.Descriptor.FullName + "\",\"name\":\"a\"}");
+
+        Assert.Equal("a", codec.Deserialize<Any>(json).Unpack<HelloRequest>().Name);
+        Assert.Equal("a", ((Any)codec.Deserialize(json, Any.Parser)).Unpack<HelloRequest>().Name);
+    }
+
+    public static TheoryData<byte[]> InvalidUtf8 => new()
+    {
+        new byte[] { 0xFF },
+        new byte[] { 0xC0, 0x80 },
+        new byte[] { 0xED, 0xA0, 0x80 },
+        new byte[] { 0xE3, 0x81 },
+        new byte[] { 0xF4, 0x90, 0x80, 0x80 },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidUtf8))]
+    public void MessageWithoutGeneratedJson_InvalidUtf8_IsAFormatError(byte[] text)
+    {
+        var json = new byte[text.Length + 2];
+        json[0] = (byte)'"';
+        text.CopyTo(json, 1);
+        json[^1] = (byte)'"';
+
+        Assert.Throws<FormatException>(() => _codec.Deserialize<Value>(json));
+        Assert.Throws<FormatException>(() => _codec.Deserialize(json, Value.Parser));
+    }
+
+    [Fact]
+    public void MessageWithoutGeneratedJson_ReadsTextOutsideAscii()
+    {
+        var json = Utf8("\"caf\u00e9 \ud83d\ude00 日本語\"");
+
+        Assert.Equal("caf\u00e9 \ud83d\ude00 日本語", _codec.Deserialize<Value>(json).StringValue);
+        Assert.Equal("caf\u00e9 \ud83d\ude00 日本語", ((Value)_codec.Deserialize(json, Value.Parser)).StringValue);
+    }
 
     [Fact]
     public void Name_ReturnsJson()
