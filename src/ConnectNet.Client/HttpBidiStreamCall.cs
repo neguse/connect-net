@@ -193,11 +193,9 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
             : CancellationTokenSource.CreateLinkedTokenSource(_ct, ct);
         var linkedCt = linkedCts?.Token ?? _ct;
 
-        // If no messages were sent, start the request now
-        await EnsureRequestStartedAsync().ConfigureAwait(false);
-
-        // Wait for response
-        using var httpResponse = await _responseTask!.ConfigureAwait(false);
+        // The token of the read ends the wait for the response as it ends a read of its body.
+        // The call's own token ends the request itself.
+        using var httpResponse = await ClientCallScope.WaitAsync(ResponseAsync(), ct).ConfigureAwait(false);
         using var ended = ClientCallScope.EndOnCancel(httpResponse, linkedCt);
 
         // Extract response headers early so they are available even on error
@@ -317,12 +315,18 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
         }
     }
 
+    /// <summary>The response, once its headers have arrived. Starts the request if no message was sent.</summary>
+    private async Task<HttpResponseMessage> ResponseAsync()
+    {
+        await EnsureRequestStartedAsync().ConfigureAwait(false);
+        return await _responseTask!.ConfigureAwait(false);
+    }
+
     public override async Task WaitForResponseAsync()
     {
         try
         {
-            await EnsureRequestStartedAsync().ConfigureAwait(false);
-            await _responseTask!.ConfigureAwait(false);
+            await ResponseAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (_scope.ShouldNormalize(ex))
         {

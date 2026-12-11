@@ -100,6 +100,27 @@ public class ClientStalledResponseTests
     }
 
     [Fact]
+    public async Task ResponseThatDoesNotStart_EndsWithTheTokenOfABidiRead()
+    {
+        // The headers never arrive, and nothing but the call's own token ends the request.
+        using var channel = ConnectChannel.ForAddress("https://example.com", new ConnectChannelOptions
+        {
+            HttpHandler = new NeverResponds(),
+        });
+        using var cancellation = new CancellationTokenSource(200);
+        using var stream = channel.BidiStreamAsync<HelloRequest, HelloResponse>(Procedure);
+
+        async Task ReadAsync()
+        {
+            await foreach (var _ in stream.ReadResponsesAsync(cancellation.Token)) { }
+        }
+
+        var ex = await Assert.ThrowsAsync<ConnectException>(() => ReadAsync().WaitAsync(Patience));
+
+        Assert.Equal(ConnectCode.Canceled, ex.Code);
+    }
+
+    [Fact]
     public async Task ServerError_ThatArrivesInTime_IsStillTheCallsError()
     {
         using var channel = ConnectChannel.ForAddress("https://example.com", new ConnectChannelOptions
@@ -219,6 +240,15 @@ public class ClientStalledResponseTests
         envelope[4] = (byte)payload.Length;
         payload.CopyTo(envelope, 5);
         return envelope;
+    }
+
+    private sealed class NeverResponds : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }
     }
 
     private sealed class Responder(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

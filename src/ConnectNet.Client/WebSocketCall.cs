@@ -261,7 +261,11 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
     /// </summary>
     internal async Task<(bool hasMessage, TRes message)> ReadAsync(CancellationToken ct)
     {
-        await StartAsync().ConfigureAwait(false);
+        // The token ends the wait for the handshake as it ends the wait for a message.
+        using (ct.Register(() => End(new ConnectException(ConnectCode.Canceled, "the call was canceled"), WebSocketCloseStatus.NormalClosure)))
+        {
+            await StartAsync().ConfigureAwait(false);
+        }
         try
         {
             return await _responses.ReadAsync(ct).ConfigureAwait(false);
