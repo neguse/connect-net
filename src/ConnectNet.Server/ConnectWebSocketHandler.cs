@@ -454,7 +454,7 @@ internal sealed class ConnectWebSocketServerCall
             if (!ConnectWebSocket.IsMetadataKey(key))
                 continue;
             var value = ConnectWebSocket.TrimValue(entry.Value);
-            if (!key.EndsWith("-bin", StringComparison.Ordinal) && !ConnectWebSocket.IsMetadataValue(value))
+            if (!ConnectWebSocket.IsMetadataValue(value))
                 continue;
             metadata.Add(new KeyValuePair<string, string>(key, value));
         }
