@@ -1,3 +1,7 @@
+// This file is translated to C# from cel-go (checker/checker.go, checker/types.go) and changed.
+// Copyright 2018 Google LLC
+// Licensed under the Apache License, Version 2.0: see THIRD-PARTY-NOTICES.txt of this project.
+
 using System;
 using System.Collections.Generic;
 using System.Text;

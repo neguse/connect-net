@@ -1,3 +1,8 @@
+// The parsers of this file are translated to C# from protovalidate-go (internal/rules) and
+// changed.
+// Copyright 2023-2026 Buf Technologies, Inc.
+// Licensed under the Apache License, Version 2.0: see THIRD-PARTY-NOTICES.txt of this project.
+
 using System;
 using System.Text;
 using ConnectNet.Validation.Internal.Re2;

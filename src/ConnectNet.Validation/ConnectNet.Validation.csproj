@@ -15,7 +15,7 @@
     <Protobuf Include="Proto/buf/validate/validate.proto" GrpcServices="None" AdditionalImportDirs="Proto" />
     <!-- Ship validate.proto so consumers can import it: AdditionalImportDirs="$(PkgConnectNet_Validation)/protos". -->
     <None Include="Proto/**/*.proto" Pack="true" PackagePath="protos" />
-    <!-- The notice of the Unicode data the regular expressions match with goes where the data goes. -->
+    <!-- The notices of the material of other projects go where the material goes. -->
     <None Include="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
   </ItemGroup>
   <ItemGroup>
