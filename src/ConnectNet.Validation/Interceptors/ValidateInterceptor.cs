@@ -1,13 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 
 namespace ConnectNet.Validation.Interceptors;
 
-public class ValidateInterceptor : IServerInterceptor
+/// <summary>
+/// Validates the request messages of an RPC before the service reads them: the request of a
+/// unary RPC, and every request message of a streaming RPC as it arrives.
+/// </summary>
+public class ValidateInterceptor : IStreamingServerInterceptor
 {
     private readonly ProtoValidator _validator;
 
@@ -22,12 +27,42 @@ public class ValidateInterceptor : IServerInterceptor
         UnaryServerContext context,
         Func<UnaryServerContext, Task<IMessage>> next)
     {
-        // The token of the call: its deadline and the caller hanging up both end the validation.
-        var cancellationToken = context.Context.CancellationToken;
+        Validate(context.Request, context.Context.CancellationToken);
+        return await next(context);
+    }
+
+    public IAsyncEnumerable<IMessage> InterceptStreaming(
+        StreamingServerContext context,
+        Func<StreamingServerContext, IAsyncEnumerable<IMessage>> next)
+    {
+        context.Requests = Validated(context.Requests, context.Context.CancellationToken);
+        return next(context);
+    }
+
+    /// <summary>
+    /// <paramref name="requests"/>, each message validated before it is handed on. A message
+    /// that is not valid ends the stream with the error, so the service reads none after it.
+    /// </summary>
+    private async IAsyncEnumerable<IMessage> Validated(
+        IAsyncEnumerable<IMessage> requests,
+        CancellationToken callToken,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await foreach (var request in requests.WithCancellation(ct).ConfigureAwait(false))
+        {
+            Validate(request, callToken);
+            yield return request;
+        }
+    }
+
+    /// <param name="cancellationToken">The token of the call: its deadline and the caller hanging up both end the validation.</param>
+    /// <exception cref="ConnectException">The message is not valid.</exception>
+    private void Validate(IMessage request, CancellationToken cancellationToken)
+    {
         ValidationResult result;
         try
         {
-            result = _validator.Validate(context.Request, cancellationToken);
+            result = _validator.Validate(request, cancellationToken);
         }
         catch (ValidationEvaluationException) when (cancellationToken.IsCancellationRequested)
         {
@@ -47,7 +82,6 @@ public class ValidateInterceptor : IServerInterceptor
                 FormatMessage(result.Violations, result.Truncated),
                 ToErrorDetails(result.Violations, result.Truncated));
         }
-        return await next(context);
     }
 
     internal static string FormatMessage(IReadOnlyList<Violation> violations, bool truncated)

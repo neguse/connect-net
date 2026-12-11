@@ -20,8 +20,10 @@ and `ValidateInterceptor` remain available. The explicit unsupported-rule opt-ou
 only skips an unsupported feature; it must not suppress malformed rules, invalid
 types, compilation failures, or exhausted evaluation budgets.
 
-The interceptor validates unary requests and returns `InvalidArgument` with a
-`buf.validate.Violations` detail. Streaming requests are not intercepted.
+The interceptor validates the request of a unary RPC and every request message of a
+streaming RPC as the service reads it, and returns `InvalidArgument` with a
+`buf.validate.Violations` detail. A streaming RPC ends at the first message that is
+not valid.
 Standalone validation remains available on the server runtime. `Buf.Validate`
 generated types continue to belong to this assembly so callers do not acquire a
 second, incompatible copy of the extension types.

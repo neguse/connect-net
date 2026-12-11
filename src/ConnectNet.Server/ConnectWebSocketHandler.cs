@@ -331,7 +331,7 @@ internal sealed class ConnectWebSocketServerCall
             if (handler == null)
                 return new ConnectException(ConnectCode.Unimplemented, "not implemented");
 
-            var result = await handler(service(), requests, context);
+            var result = await StreamingInterceptors.ClientStream(_options, _method.Procedure, handler, service(), requests, context);
             await SendMetadataAsync(_sending.Token);
             await SendBodyAsync(result);
         }
@@ -341,7 +341,7 @@ internal sealed class ConnectWebSocketServerCall
             if (handler == null)
                 return new ConnectException(ConnectCode.Unimplemented, "not implemented");
 
-            await foreach (var message in handler(service(), requests, context).WithCancellation(token))
+            await foreach (var message in StreamingInterceptors.Bidi(_options, _method.Procedure, handler, service(), requests, context).WithCancellation(token))
             {
                 await SendMetadataAsync(_sending.Token);
                 await SendBodyAsync(message);
