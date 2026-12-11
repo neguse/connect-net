@@ -45,7 +45,7 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
         _ct = _scope.Token;
     }
 
-    public override async Task SendAsync(TReq message)
+    private protected override async Task SendCoreAsync(TReq message)
     {
         var data = _codec.SerializeToArray(message);
         byte flags = 0x00;
@@ -57,11 +57,11 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
         await Envelope.WriteAsync(_buffer, flags, data, _ct).ConfigureAwait(false);
     }
 
-    public override async Task<TRes> CloseAndReceiveAsync()
+    private protected override async Task<TRes> CloseAndReceiveCoreAsync()
     {
         try
         {
-            return await CloseAndReceiveCoreAsync().ConfigureAwait(false);
+            return await SendAndReceiveAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (_scope.ShouldNormalize(ex))
         {
@@ -69,7 +69,7 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
         }
     }
 
-    private async Task<TRes> CloseAndReceiveCoreAsync()
+    private async Task<TRes> SendAndReceiveAsync()
     {
         _buffer.Position = 0;
         var bodyBytes = _buffer.ToArray();

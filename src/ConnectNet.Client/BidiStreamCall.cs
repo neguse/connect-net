@@ -15,14 +15,31 @@ public abstract class BidiStreamCall<TReq, TRes> : IDisposable
     where TReq : IMessage<TReq>
     where TRes : IMessage<TRes>, new()
 {
+    private int _sendClosed;
+
     private protected BidiStreamCall()
     {
     }
 
-    public abstract Task SendAsync(TReq message);
+    /// <summary>Send a message to the server.</summary>
+    /// <exception cref="InvalidOperationException">The send side was closed with <see cref="CloseSend"/>. The message is not sent, and the call goes on.</exception>
+    public Task SendAsync(TReq message)
+    {
+        if (Volatile.Read(ref _sendClosed) != 0)
+            return Task.FromException(new InvalidOperationException("the send side of the call is closed"));
+        return SendCoreAsync(message);
+    }
 
-    /// <summary>Close the send side without reading responses.</summary>
-    public abstract void CloseSend();
+    private protected abstract Task SendCoreAsync(TReq message);
+
+    /// <summary>Close the send side without reading responses. Closing it again does nothing.</summary>
+    public void CloseSend()
+    {
+        if (Interlocked.Exchange(ref _sendClosed, 1) == 0)
+            CloseSendCore();
+    }
+
+    private protected abstract void CloseSendCore();
 
     /// <summary>Read responses from the server. Does NOT close the send side.</summary>
     public abstract IAsyncEnumerable<TRes> ReadResponsesAsync(CancellationToken ct = default);

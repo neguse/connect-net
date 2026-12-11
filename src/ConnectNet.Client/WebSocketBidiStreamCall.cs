@@ -18,9 +18,9 @@ internal sealed class WebSocketBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq,
         _call = call;
     }
 
-    public override Task SendAsync(TReq message) => _call.SendAsync(message);
+    private protected override Task SendCoreAsync(TReq message) => _call.SendAsync(message);
 
-    public override void CloseSend()
+    private protected override void CloseSendCore()
     {
         // When C cannot be sent the call has ended, and reading the responses says why.
         _ = _call.CloseSendAsync().ContinueWith(

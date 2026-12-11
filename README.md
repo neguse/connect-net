@@ -258,6 +258,8 @@ call.CloseSend();
 await readTask;
 ```
 
+Once the send side is closed (`CloseSend`, `CompleteAndReadAsync`, or `CloseAndReceiveAsync` of a client streaming call), `SendAsync` throws `InvalidOperationException` and sends nothing; the call goes on. A client streaming call is closed once: a second `CloseAndReceiveAsync` throws `InvalidOperationException` too.
+
 ### WebSocket Streaming
 
 Client Streaming and Bidirectional Streaming need a request body that streams, which HTTP/1.1 clients and browsers cannot send. The Connect protocol carries these two RPC types over a [WebSocket](https://connectrpc.com/docs/protocol/#websocket-streaming) instead, one RPC per connection. Unary and Server Streaming stay on HTTP.

@@ -19,9 +19,9 @@ internal sealed class WebSocketClientStreamCall<TReq, TRes> : ClientStreamCall<T
         _call = call;
     }
 
-    public override Task SendAsync(TReq message) => _call.SendAsync(message);
+    private protected override Task SendCoreAsync(TReq message) => _call.SendAsync(message);
 
-    public override async Task<TRes> CloseAndReceiveAsync()
+    private protected override async Task<TRes> CloseAndReceiveCoreAsync()
     {
         try
         {
