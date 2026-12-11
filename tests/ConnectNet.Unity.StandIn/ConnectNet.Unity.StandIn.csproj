@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles UnityWebRequestHandler the way a Unity project does (C# 9), against stand-ins
+       for the UnityEngine types it uses, so that tests can drive it without an engine. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <DefineConstants>$(DefineConstants);UNITY_2021_3_OR_NEWER</DefineConstants>
+    <IsPackable>false</IsPackable>
+    <!-- Unity compiles the handler without a nullable context. -->
+    <NoWarn>$(NoWarn);CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/ConnectNet.Client/UnityWebRequestHandler.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ConnectNet.Client/ConnectNet.Client.csproj" />
+  </ItemGroup>
+</Project>
