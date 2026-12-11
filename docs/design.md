@@ -108,8 +108,9 @@ therefore applies before the rest of a response is received, and a server stream
 it is sent. `UnityWebRequest` has no way to slow a server down, so the handler holds what has arrived and
 has not been read, up to `MaxBufferedBytes`, and fails a response that gets further ahead of its reader
 than that; a reader that leaves aborts the request. Every use of `UnityWebRequest` is on Unity's main
-thread, and the body arrives decoded, so `Content-Encoding` and `Content-Length` are not handed over. The
-handler is compiled only in Unity.
+thread, and the body arrives decoded, so `Content-Encoding` and `Content-Length` are not handed over. A
+WebGL player has no timer that fires, so there the handler gives a call's deadline, read from
+`Connect-Timeout-Ms`, to `UnityWebRequest` as its timeout. The handler is compiled only in Unity.
 `tests/ConnectNet.Unity.StandIn` compiles it as Unity does, against stand-ins for the UnityEngine types it
 uses, so that the unit tests can play the engine's main loop and the network.
 

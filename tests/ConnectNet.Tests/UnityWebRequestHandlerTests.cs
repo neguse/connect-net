@@ -12,6 +12,7 @@ using ConnectNet.Client;
 using ConnectNet.Tests.Proto;
 using ConnectNet.Unity.StandIn;
 using Google.Protobuf;
+using UnityEngine;
 using UnityEngine.Networking;
 using Xunit;
 
@@ -424,6 +425,53 @@ public class UnityWebRequestHandlerTests
         var failure = await Assert.ThrowsAsync<HttpRequestException>(() => Read(body, 100));
         Assert.Contains("Connection lost", failure.Message);
         Assert.True(request.Disposed);
+    }
+
+    // --- The call's deadline, which UnityWebRequest keeps where no timer of the runtime fires. ---
+
+    private Task<HttpResponseMessage> SendWithTimeout(string? milliseconds)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, "http://unity.test/example.GreeterService/SayHello");
+        if (milliseconds != null)
+        {
+            message.Headers.Add("Connect-Timeout-Ms", milliseconds);
+        }
+        return Send(message);
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("3000", 3)]
+    [InlineData("2001", 3)]
+    [InlineData("1", 1)]
+    [InlineData("60000", 60)]
+    [InlineData("0", 1)]
+    [InlineData("9223372036854775807", int.MaxValue)]
+    [InlineData("soon", 0)]
+    public async Task Request_InAWebGLPlayer_GivesUnityWebRequestTheCallsTimeoutInWholeSeconds(string? header, int seconds)
+    {
+        _engine.Platform = RuntimePlatform.WebGLPlayer;
+        var pending = SendWithTimeout(header);
+        var request = Sent();
+
+        Assert.Equal(seconds, request.Timeout);
+
+        request.Respond(200);
+        request.Finish();
+        using var _ = await pending.WaitAsync(Patience);
+    }
+
+    [Fact]
+    public async Task Request_InAnotherPlayer_LeavesTheTimeoutToTheCall()
+    {
+        var pending = SendWithTimeout("3000");
+        var request = Sent();
+
+        Assert.Equal(0, request.Timeout);
+
+        request.Respond(200);
+        request.Finish();
+        using var _ = await pending.WaitAsync(Patience);
     }
 
     // --- Through a channel: what the handler is for. ---
