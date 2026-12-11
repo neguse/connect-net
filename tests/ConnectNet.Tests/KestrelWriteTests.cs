@@ -203,7 +203,7 @@ public class KestrelWriteTests : IAsyncLifetime
     [InlineData(true, "proto", true)]
     public async Task Unary_ResponseProducedAfterTheDeadline_IsTheDeadlineErrorAlone(bool http2, string codec, bool get)
     {
-        // The handler does not watch its cancellation token and answers after the deadline.
+        // The handler does not fail at the deadline: it answers once the deadline has passed.
         var message = new HelloRequest { Name = "late" };
         HttpMessageHandler handler = new SocketsHttpHandler();
         if (http2) handler = new PriorKnowledgeHandler(handler);
@@ -288,7 +288,13 @@ public class KestrelWriteTests : IAsyncLifetime
         public override async Task<HelloResponse> SayHello(HelloRequest request, ConnectContext context)
         {
             if (request.Name == "late")
-                await Task.Delay(300, CancellationToken.None);
+            {
+                // Answers once the deadline has passed. Waiting for the token, not for a time,
+                // keeps a slow run from answering before the server has seen the deadline.
+                var passed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using var registration = context.CancellationToken.Register(() => passed.TrySetResult());
+                await passed.Task;
+            }
             return new HelloResponse { Message = request.Name };
         }
 
