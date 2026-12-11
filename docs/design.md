@@ -102,6 +102,17 @@ metadata encoding with its validation.
 Streaming opens the response stream immediately via `HttpCompletionOption.ResponseHeadersRead` and exposes
 it as `IAsyncEnumerable<T>` (server streaming) or `ClientStreamCall` / `BidiStreamCall` (with a send side).
 
+`UnityWebRequestHandler` keeps the same contract on top of `UnityWebRequest`: it hands the response over
+when its body starts to arrive, and the channel reads the body while it arrives. `MaxResponseBytes`
+therefore applies before the rest of a response is received, and a server stream yields each message when
+it is sent. `UnityWebRequest` has no way to slow a server down, so the handler holds what has arrived and
+has not been read, up to `MaxBufferedBytes`, and fails a response that gets further ahead of its reader
+than that; a reader that leaves aborts the request. Every use of `UnityWebRequest` is on Unity's main
+thread, and the body arrives decoded, so `Content-Encoding` and `Content-Length` are not handed over. The
+handler is compiled only in Unity.
+`tests/ConnectNet.Unity.StandIn` compiles it as Unity does, against stand-ins for the UnityEngine types it
+uses, so that the unit tests can play the engine's main loop and the network.
+
 Deadlines are not only propagated to the server via `Connect-Timeout-Ms` but also enforced locally on the
 client; expiry is classified as `ConnectCode.DeadlineExceeded` even when racing a caller-side cancel.
 When the deadline passes or the caller cancels, the client also disposes the response, so a read of the
@@ -194,6 +205,7 @@ Response compression is opt-in through `ConnectServerOptions.CompressMinBytes`: 
 | `tests/ConnectNet.Protovalidate.Conformance` | The validator against the pinned Protovalidate suite |
 | `tests/ConnectNet.Validation.Smoke` | Consumes the packed `ConnectNet.Validation` package from a separate application |
 | `tests/ConnectNet.Unity.CompileCheck` | Compiles the client's generated code under Unity's constraints |
+| `tests/ConnectNet.Unity.StandIn` | Compiles `UnityWebRequestHandler` under Unity's constraints, against stand-ins for UnityEngine that the unit tests drive |
 | `tests/ConnectNet.Benchmarks` | Allocation measurements with BenchmarkDotNet |
 
 The conformance run procedure (fetching connectconformance, `config.yaml`, launch commands) is kept in

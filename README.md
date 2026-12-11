@@ -151,6 +151,14 @@ var channel = ConnectChannel.ForAddress("https://api.example.com", new ConnectCh
 var client = new GreeterServiceClient(channel);
 ```
 
+A response is read while it arrives: `MaxResponseBytes` refuses an oversized response before the rest of it is received, and a Server Streaming call yields each message when the server sends it.
+
+`UnityWebRequest` cannot slow a server down. What has arrived and has not been read yet is held in memory, up to `UnityWebRequestHandler.MaxBufferedBytes` (16 MiB by default); a response that gets further ahead of its reader fails with `ConnectCode.ResourceExhausted`. Keep the bound at or above the channel's `MaxResponseBytes`.
+
+The body reaches the channel decoded, and the handler leaves `Content-Encoding` out of the response it hands over. Outside WebGL, `UnityWebRequest` decodes `gzip` and `deflate` itself and fails a response with any other `Content-Encoding`; in a WebGL player the browser decodes the codings it asked for. A compressor of your own therefore does not apply to Unary responses through this handler.
+
+In a WebGL player, Unity keeps the bytes of a response in the page until the response ends, whoever has read them. A Server Streaming call that stays open grows the page's memory by everything it has received, so end a stream that is meant to stay open from time to time and call again.
+
 Client Streaming and Bidirectional Streaming are not available on WebGL: the browser stack does not expose HTTP/2, and the client's WebSocket streaming does not run there.
 
 ## Streaming
