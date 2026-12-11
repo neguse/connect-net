@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using ConnectNet.Tests.Proto;
 using ConnectNet.Validation;
@@ -27,6 +29,26 @@ public class ValidateInterceptorTests
         Assert.Contains("validation failed", ex.Message);
         Assert.NotEmpty(ex.Details);
         Assert.Equal("buf.validate.Violations", ex.Details[0].Type);
+    }
+
+    [Fact]
+    public async Task CancelledCall_StopsValidationAsACancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var request = new ExpensiveTestMessage();
+        request.Values.Add(1);
+        var context = new UnaryServerContext("/test.TestService/Test", request, new ConnectContext(cancellationToken: cts.Token));
+
+        var called = false;
+        var ex = await Assert.ThrowsAsync<OperationCanceledException>(() => _interceptor.InterceptUnaryAsync(context, _ =>
+        {
+            called = true;
+            return Task.FromResult<IMessage>(new StringTestMessage());
+        }));
+
+        Assert.Equal(cts.Token, ex.CancellationToken);
+        Assert.False(called);
     }
 
     [Fact]
