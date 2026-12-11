@@ -144,14 +144,13 @@ internal static class ConnectWebSocket
                     throw new ConnectWebSocketProtocolException("M message entry needs a key and at least one value");
 
                 ValidateKey(key, fromClient);
-                var binary = key.EndsWith("-bin", StringComparison.Ordinal);
-                if (!binary && !IsMetadataValue(value))
+                if (!IsMetadataValue(value))
                     throw new ConnectWebSocketProtocolException($"M message value for key \"{key}\" is not a valid header value");
                 if (more != null)
                 {
                     foreach (var next in more)
                     {
-                        if (!binary && !IsMetadataValue(next))
+                        if (!IsMetadataValue(next))
                             throw new ConnectWebSocketProtocolException($"M message value for key \"{key}\" is not a valid header value");
                         value += "," + next;
                     }
@@ -196,7 +195,12 @@ internal static class ConnectWebSocket
         return true;
     }
 
-    /// <summary>A metadata value holds horizontal tab, space, and visible ASCII; it may be empty.</summary>
+    /// <summary>
+    /// A metadata value holds horizontal tab, space, and visible ASCII; it may be empty. That
+    /// is what an HTTP header can hold, so metadata never carries a value HTTP would not. The
+    /// value of a <c>-bin</c> key is base64 text and falls under the same rule; decoding it is
+    /// left to the application, as on HTTP.
+    /// </summary>
     internal static bool IsMetadataValue(string value)
     {
         foreach (var c in value)

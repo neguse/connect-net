@@ -201,6 +201,8 @@ public class WebSocketClientTests : IAsyncLifetime
     [InlineData("Cookie", "a=b")]
     [InlineData("Bad Key", "a")]
     [InlineData("X-Test", "café")]
+    [InlineData("X-Data-Bin", "a\r\nb")]
+    [InlineData("X-Data-Bin", "café")]
     public async Task RequestHeader_TheProtocolCannotCarry_FailsTheRpcBeforeConnecting(string name, string value)
     {
         var (client, channel) = Client(port: 1);

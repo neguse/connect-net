@@ -175,7 +175,7 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
             var value = ConnectWebSocket.TrimValue(header.Value ?? "");
             var valid = ConnectWebSocket.IsMetadataKey(key)
                 && !ConnectWebSocket.IsReservedRequestKey(key)
-                && (key.EndsWith("-bin", StringComparison.Ordinal) || ConnectWebSocket.IsMetadataValue(value));
+                && ConnectWebSocket.IsMetadataValue(value);
             if (!valid)
             {
                 throw new ConnectException(ConnectCode.InvalidArgument,

@@ -57,7 +57,7 @@ public class ConnectWebSocketTests
     }
 
     [Fact]
-    public void ReadMetadata_LeavesBinaryValuesToTheApplication()
+    public void ReadMetadata_LeavesDecodingBinaryValuesToTheApplication()
     {
         var metadata = ConnectWebSocket.ReadMetadata(Utf8("[[\"x-data-bin\", \" not base64! \"]]"), fromClient: true);
 
@@ -81,6 +81,10 @@ public class ConnectWebSocketTests
     [InlineData("[[\"x test\", \"a\"]]")]
     [InlineData("[[\"x-test\", \"a\\nb\"]]")]
     [InlineData("[[\"x-test\", \"café\"]]")]
+    [InlineData("[[\"x-data-bin\", \"a\\r\\nb\"]]")]
+    [InlineData("[[\"x-data-bin\", \"\\u0000\"]]")]
+    [InlineData("[[\"x-data-bin\", \"café\"]]")]
+    [InlineData("[[\"x-data-bin\", \"AQID\", \"a\\nb\"]]")]
     public void ReadMetadata_RejectsMalformedMetadata(string payload)
     {
         Assert.Throws<ConnectWebSocketProtocolException>(() => ConnectWebSocket.ReadMetadata(Utf8(payload), fromClient: true));

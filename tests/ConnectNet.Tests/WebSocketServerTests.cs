@@ -206,6 +206,66 @@ public class WebSocketServerTests : IAsyncLifetime
         Assert.Equal(WebSocketCloseStatus.ProtocolError, await ReceiveCloseAsync(socket));
     }
 
+    [Theory]
+    [InlineData("a\\r\\nb")]
+    [InlineData("\\u0000")]
+    [InlineData("café")]
+    public async Task BinaryMetadata_ThatIsNotAHeaderValue_FailsTheRpcAsAProtocolError(string value)
+    {
+        await using var app = await StartAsync(o =>
+        {
+            o.WebSocket.Enabled = true;
+            o.WebSocket.AllowedHeaders.Add("X-Data-Bin");
+        });
+        using var socket = await ConnectAsync("CollectHellos", port: new Uri(app.Urls.First()).Port);
+
+        await SendTextAsync(socket, "M[[\"x-data-bin\", \"" + value + "\"]]");
+        await SendTextAsync(socket, "C");
+
+        Assert.Equal("M[]", await ReceiveTextAsync(socket));
+        var endStream = EndStream(await ReceiveTextAsync(socket));
+        Assert.Equal("internal", endStream.GetProperty("error").GetProperty("code").GetString());
+        Assert.Contains("x-data-bin", endStream.GetProperty("error").GetProperty("message").GetString());
+        Assert.Equal(WebSocketCloseStatus.ProtocolError, await ReceiveCloseAsync(socket));
+    }
+
+    [Fact]
+    public async Task BinaryMetadata_ReachesTheServiceAsItWasSent()
+    {
+        await using var app = await StartAsync(o =>
+        {
+            o.WebSocket.Enabled = true;
+            o.WebSocket.AllowedHeaders.Add("X-Data-Bin");
+        });
+        using var socket = await ConnectAsync("CollectHellos", port: new Uri(app.Urls.First()).Port);
+
+        await SendTextAsync(socket, "M[[\"x-data-bin\", \"AQID/+8=\"]]");
+        await SendTextAsync(socket, "C");
+
+        var metadata = await ReceiveTextAsync(socket);
+        Assert.StartsWith("M", metadata);
+        var entry = Assert.Single(JsonDocument.Parse(metadata.Substring(1)).RootElement.EnumerateArray());
+        Assert.Equal(new[] { "x-seen-data-bin", "AQID/+8=" }, entry.EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Theory]
+    [InlineData("a\r\nb")]
+    [InlineData("\0")]
+    [InlineData("café")]
+    public async Task BinaryResponseHeader_ThatIsNotAHeaderValue_IsNotSent(string value)
+    {
+        _greeter.ResponseHeader = "X-Out-Bin";
+        _greeter.ResponseHeaderValue = value;
+        using var socket = await ConnectAsync("CollectHellos");
+
+        await SendTextAsync(socket, "M[]");
+        await SendTextAsync(socket, "C");
+
+        Assert.Equal("M[]", await ReceiveTextAsync(socket));
+        await ReceiveTextAsync(socket);
+        Assert.Null(ErrorCode(await ReceiveTextAsync(socket)));
+    }
+
     [Fact]
     public async Task HandshakeHeaders_ReachTheServiceWithoutTheAllowList()
     {
@@ -507,6 +567,7 @@ public class WebSocketServerTests : IAsyncLifetime
         public TaskCompletionSource? HoldResponse;
         public TaskCompletionSource? Canceled;
         public string? ResponseHeader;
+        public string ResponseHeaderValue = "value";
         public TimeSpan? LastTimeout;
 
         public override Task<HelloResponse> SayHello(HelloRequest request, ConnectContext context)
@@ -525,8 +586,10 @@ public class WebSocketServerTests : IAsyncLifetime
 
             if (context.RequestHeaders.TryGetValue("authorization", out var authorization))
                 context.ResponseHeaders["X-Seen-Authorization"] = authorization;
+            if (context.RequestHeaders.TryGetValue("x-data-bin", out var data))
+                context.ResponseHeaders["X-Seen-Data-Bin"] = data;
             if (ResponseHeader != null)
-                context.ResponseHeaders[ResponseHeader] = "value";
+                context.ResponseHeaders[ResponseHeader] = ResponseHeaderValue;
             context.ResponseTrailers["x-count"] = names.Count.ToString();
             return new HelloResponse { Message = string.Join(",", names) };
         }
