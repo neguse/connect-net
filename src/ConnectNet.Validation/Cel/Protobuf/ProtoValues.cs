@@ -37,12 +37,7 @@ internal static class ProtoValues
                 return new DurationValue(total);
             }
             case Wkt.Any any:
-            {
-                var unpacked = TryUnpack(provider, any);
-                return unpacked == null
-                    ? new ErrorValue("unknown type: '" + any.TypeUrl + "'")
-                    : FromMessage(provider, unpacked);
-            }
+                return FromAny(provider, any);
             case Wkt.Value v:
                 return FromJsonValue(provider, v);
             case Wkt.Struct st:
@@ -61,6 +56,29 @@ internal static class ProtoValues
             default:
                 return new ProtoMessageValue(provider, message);
         }
+    }
+
+    /// <summary>
+    /// How many nested messages are followed on the way to one value, an unpacked
+    /// <c>google.protobuf.Any</c> counting as one. The parser's recursion limit does not reach
+    /// into packed bytes, so an <c>Any</c> packed in an <c>Any</c> nests as deep as the message
+    /// is long, and every layer is parsed in full when it is unpacked.
+    /// </summary>
+    public const int MaxNestingDepth = 32;
+
+    /// <summary>The message an <c>Any</c> packs, following an <c>Any</c> packed in an <c>Any</c>.</summary>
+    private static CelValue FromAny(ProtoTypeProvider provider, Wkt.Any any)
+    {
+        for (int depth = 0; depth < MaxNestingDepth; depth++)
+        {
+            var unpacked = TryUnpack(provider, any);
+            if (unpacked == null)
+                return new ErrorValue("unknown type: '" + any.TypeUrl + "'");
+            if (unpacked is not Wkt.Any inner)
+                return FromMessage(provider, unpacked);
+            any = inner;
+        }
+        return new ErrorValue("google.protobuf.Any nesting exceeds limit (" + MaxNestingDepth + ")");
     }
 
     public static IMessage? TryUnpack(ProtoTypeProvider provider, Wkt.Any any)
