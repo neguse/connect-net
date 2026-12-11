@@ -15,6 +15,7 @@
 syntax = "proto3";
 
 package connectrpc.conformance.v1;
+// connect-net adds the next line. The rest of this file is as the Connect authors published it.
 option go_package = "connectrpc.com/conformance/proto/connectrpc/conformance/v1;conformancev1";
 
 import "connectrpc/conformance/v1/config.proto";

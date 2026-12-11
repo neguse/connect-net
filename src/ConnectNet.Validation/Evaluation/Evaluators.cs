@@ -1,3 +1,7 @@
+// The evaluators of this file are translated to C# from those of protovalidate-go and changed.
+// Copyright 2023-2026 Buf Technologies, Inc.
+// Licensed under the Apache License, Version 2.0: see THIRD-PARTY-NOTICES.txt of this project.
+
 using System;
 using System.Collections;
 using System.Collections.Generic;

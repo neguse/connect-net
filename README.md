@@ -710,3 +710,5 @@ go build -o protoc-gen-connect-csharp .
 ## License
 
 Released under the [MIT License](LICENSE).
+
+`ConnectNet.Validation` and `ConnectNet.Server` hold material of other projects, which stays under the licenses of those projects. [src/ConnectNet.Validation/THIRD-PARTY-NOTICES.txt](src/ConnectNet.Validation/THIRD-PARTY-NOTICES.txt) and [src/ConnectNet.Server/THIRD-PARTY-NOTICES.txt](src/ConnectNet.Server/THIRD-PARTY-NOTICES.txt) list it, and each file is shipped in its package.
