@@ -12,8 +12,9 @@ namespace ConnectNet;
 public class JsonCodec : ICodec
 {
     /// <summary>
-    /// Recursion limit applied to JsonParser. Lower than the protobuf JsonParser default (100)
-    /// to defend against pathologically deep JSON payloads in either request or response bodies.
+    /// Recursion limit applied to JsonParser, which reads every message that has no generated
+    /// JSON code. Lower than the protobuf JsonParser default (100) to defend against
+    /// pathologically deep JSON payloads in either request or response bodies.
     /// </summary>
     public const int DefaultRecursionLimit = 32;
 
@@ -29,6 +30,8 @@ public class JsonCodec : ICodec
 
     // Counts arrays as well as objects, so allow for each message level being wrapped in one.
     private static readonly JsonReaderOptions ReaderOptions = new() { MaxDepth = DefaultRecursionLimit * 2 };
+
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly JsonFormatter _formatter;
     private readonly JsonParser _parser;
@@ -86,7 +89,7 @@ public class JsonCodec : ICodec
             return message;
         }
         // Without generated code, JsonParser.Parse takes a string, which costs a UTF-16 conversion.
-        return _parser.Parse<T>(Encoding.UTF8.GetString(data.Span));
+        return _parser.Parse<T>(DecodeText(data.Span));
     }
 
     public IMessage Deserialize(ReadOnlyMemory<byte> data, MessageParser parser)
@@ -97,7 +100,25 @@ public class JsonCodec : ICodec
             MergeGenerated(generated, data.Span);
             return message;
         }
-        return parser.ParseJson(Encoding.UTF8.GetString(data.Span));
+        // The codec's own parser, not MessageParser.ParseJson: that one parses under
+        // Google.Protobuf's defaults, without this codec's recursion limit and type registry.
+        return _parser.Parse(DecodeText(data.Span), message.Descriptor);
+    }
+
+    /// <summary>
+    /// The JSON as text for Google.Protobuf's parser. Bytes that are not UTF-8 are malformed
+    /// input, as they are to the generated readers, and are never replaced.
+    /// </summary>
+    private static string DecodeText(ReadOnlySpan<byte> utf8)
+    {
+        try
+        {
+            return StrictUtf8.GetString(utf8);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new FormatException("JSON is not valid UTF-8", ex);
+        }
     }
 
     private void MergeGenerated(IConnectJsonMessage message, ReadOnlySpan<byte> utf8)
