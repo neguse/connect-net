@@ -103,7 +103,7 @@ internal sealed class ClientCallScope : IDisposable
         // then is what that left behind: a read that failed, a body that seems to stop.
         if (ex is OperationCanceledException || Over(operation))
         {
-            return DeadlineExpired
+            return DeadlineExpired || EndedAtItsTimeout(ex)
                 ? new ConnectException(ConnectCode.DeadlineExceeded, "the call deadline was exceeded")
                 : new ConnectException(ConnectCode.Canceled, "the call was canceled");
         }
@@ -127,6 +127,12 @@ internal sealed class ClientCallScope : IDisposable
                 return ex;
         }
     }
+
+    // A handler that ends a request at the time the call gave it, which it reads from the
+    // request, says so as HttpClient does for a timeout of its own. Its timer and the clock
+    // here need not agree to the tick on whether that time has come.
+    private static bool EndedAtItsTimeout(Exception ex)
+        => ex is OperationCanceledException && ex.InnerException is TimeoutException;
 
     // Canceled, or out of time. The clock is asked besides the token because the timer behind
     // the token does not fire on every runtime: on Unity WebGL none does.

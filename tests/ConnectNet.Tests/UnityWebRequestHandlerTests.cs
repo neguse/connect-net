@@ -543,6 +543,29 @@ public class UnityWebRequestHandlerTests
     }
 
     [Fact]
+    public async Task ClientStream_IsHeldUntilItCloses_AndSentWhole()
+    {
+        var call = _engine.Run(() => Client().CollectHellosAsync());
+        await _engine.Run(() => call.SendAsync(new HelloRequest { Name = "one" }));
+        await _engine.Run(() => call.SendAsync(new HelloRequest { Name = "two" }));
+        _engine.Frame();
+        Assert.Empty(_engine.Requests);
+
+        var response = _engine.Run(() => call.CloseAndReceiveAsync());
+        var request = Sent();
+        Assert.Equal(
+            Envelope(0, new HelloRequest { Name = "one" }.ToByteArray()).Concat(Envelope(0, new HelloRequest { Name = "two" }.ToByteArray())).ToArray(),
+            request.Uploaded);
+
+        request.Respond(200, ("Content-Type", "application/connect+proto"));
+        request.Deliver(Envelope(0, new HelloResponse { Message = "both" }.ToByteArray()));
+        request.Deliver(Envelope(2, Bytes("{}")));
+        request.Finish();
+        Assert.Equal("both", (await response.WaitAsync(Patience)).Message);
+        call.Dispose();
+    }
+
+    [Fact]
     public async Task ServerStream_LeftBeforeItsEnd_AbortsTheRequest()
     {
         var messages = Client().SayHelloStreamAsync(new HelloRequest { Name = "unity" }).GetAsyncEnumerator();
