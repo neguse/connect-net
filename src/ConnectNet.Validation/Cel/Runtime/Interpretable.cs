@@ -453,12 +453,8 @@ internal sealed class ComprehensionNode : Interpretable
                 items = list.Elements;
                 break;
             case MapValue map:
-            {
-                var keys = new CelValue[map.Count];
-                for (int i = 0; i < keys.Length; i++) keys[i] = map.Entries[i].Key;
-                items = keys;
+                items = map.Keys;
                 break;
-            }
             default:
                 return new ErrorValue("no such overload: comprehension over " + range.TypeName, Id);
         }

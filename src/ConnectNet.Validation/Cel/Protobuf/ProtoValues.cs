@@ -157,38 +157,8 @@ internal static class ProtoValues
     }
 
     /// <summary>The CEL value of a field, applying the default-value and wrapper rules for unset fields.</summary>
-    public static CelValue FieldToCel(ProtoTypeProvider provider, IMessage message, FieldDescriptor field)
-    {
-        var raw = field.Accessor.GetValue(message);
-        if (field.IsMap)
-        {
-            var dict = (IDictionary)raw;
-            var keyField = field.MessageType.FindFieldByNumber(1);
-            var valueField = field.MessageType.FindFieldByNumber(2);
-            var entries = new KeyValuePair<CelValue, CelValue>[dict.Count];
-            int i = 0;
-            foreach (DictionaryEntry entry in dict)
-            {
-                var key = ScalarToCel(provider, keyField, entry.Key);
-                var value = SingularToCel(provider, valueField, entry.Value);
-                if (value.IsError) return value;
-                entries[i++] = new KeyValuePair<CelValue, CelValue>(key, value);
-            }
-            return MapValue.Create(entries);
-        }
-        if (field.IsRepeated)
-        {
-            var list = (IList)raw;
-            var values = new CelValue[list.Count];
-            for (int i = 0; i < values.Length; i++)
-            {
-                values[i] = SingularToCel(provider, field, list[i]);
-                if (values[i].IsError) return values[i];
-            }
-            return new ListValue(values);
-        }
-        return SingularToCel(provider, field, raw);
-    }
+    public static CelValue FieldToCel(ProtoTypeProvider provider, IMessage message, FieldDescriptor field) =>
+        ValueToCel(provider, field, field.Accessor.GetValue(message), forItems: false);
 
     /// <summary>
     /// The CEL value of a raw field value as the reflection accessor returns it: a list or
@@ -201,28 +171,62 @@ internal static class ProtoValues
         {
             var keyField = field.MessageType.FindFieldByNumber(1);
             var valueField = field.MessageType.FindFieldByNumber(2);
-            var entries = new KeyValuePair<CelValue, CelValue>[dict.Count];
+            var keys = new CelValue[dict.Count];
+            var values = new object?[dict.Count];
             int i = 0;
             foreach (DictionaryEntry entry in dict)
             {
-                var key = ScalarToCel(provider, keyField, entry.Key);
-                var value = SingularToCel(provider, valueField, entry.Value);
-                if (value.IsError) return value;
-                entries[i++] = new KeyValuePair<CelValue, CelValue>(key, value);
+                keys[i] = ScalarToCel(provider, keyField, entry.Key);
+                values[i++] = entry.Value;
             }
-            return MapValue.Create(entries);
+            return MapValue.Create(keys, new ConvertedOnRead(provider, valueField, values));
         }
         if (!forItems && field.IsRepeated && raw is IList list)
-        {
-            var values = new CelValue[list.Count];
-            for (int i = 0; i < values.Length; i++)
-            {
-                values[i] = SingularToCel(provider, field, list[i]);
-                if (values[i].IsError) return values[i];
-            }
-            return new ListValue(values);
-        }
+            return new ListValue(new ConvertedOnRead(provider, field, list));
         return SingularToCel(provider, field, raw);
+    }
+
+    /// <summary>
+    /// The items of a repeated field, or the values of a map field, as CEL values. Each one is
+    /// converted when it is first read, so a rule that reads none of them, such as a count, does
+    /// not depend on what they hold. Reading one that has no CEL value, such as an <c>Any</c> of
+    /// an unknown type, fails the evaluation.
+    /// </summary>
+    private sealed class ConvertedOnRead : IReadOnlyList<CelValue>
+    {
+        private readonly ProtoTypeProvider _provider;
+        private readonly FieldDescriptor _field;
+        private readonly IList _raw;
+        private CelValue?[]? _converted;
+
+        public ConvertedOnRead(ProtoTypeProvider provider, FieldDescriptor field, IList raw)
+        {
+            _provider = provider;
+            _field = field;
+            _raw = raw;
+        }
+
+        public int Count => _raw.Count;
+
+        public CelValue this[int index]
+        {
+            get
+            {
+                _converted ??= new CelValue?[_raw.Count];
+                var value = _converted[index] ??= SingularToCel(_provider, _field, _raw[index]);
+                if (value is ErrorValue error)
+                    throw new CelEvaluationException(error.Message);
+                return value;
+            }
+        }
+
+        public IEnumerator<CelValue> GetEnumerator()
+        {
+            for (int i = 0; i < Count; i++)
+                yield return this[i];
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private static CelValue SingularToCel(ProtoTypeProvider provider, FieldDescriptor field, object? raw)

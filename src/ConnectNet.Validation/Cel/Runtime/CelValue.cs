@@ -481,36 +481,62 @@ internal readonly struct MapKey : IEquatable<MapKey>
 /// <summary>An immutable map value with normalized key lookup and insertion-ordered entries.</summary>
 internal sealed class MapValue : CelValue
 {
-    public static readonly MapValue Empty = new(Array.Empty<KeyValuePair<CelValue, CelValue>>(), new Dictionary<MapKey, int>());
+    public static readonly MapValue Empty = new(Array.Empty<CelValue>(), Array.Empty<CelValue>(), new Dictionary<MapKey, int>());
 
-    private readonly IReadOnlyList<KeyValuePair<CelValue, CelValue>> _entries;
+    private readonly IReadOnlyList<CelValue> _values;
     private readonly Dictionary<MapKey, int> _index;
 
-    private MapValue(IReadOnlyList<KeyValuePair<CelValue, CelValue>> entries, Dictionary<MapKey, int> index)
+    private MapValue(IReadOnlyList<CelValue> keys, IReadOnlyList<CelValue> values, Dictionary<MapKey, int> index)
     {
-        _entries = entries;
+        Keys = keys;
+        _values = values;
         _index = index;
     }
 
     /// <summary>Builds a map; returns an error value for unsupported or repeated keys.</summary>
     public static CelValue Create(IReadOnlyList<KeyValuePair<CelValue, CelValue>> entries)
     {
-        var index = new Dictionary<MapKey, int>(entries.Count);
-        for (int i = 0; i < entries.Count; i++)
+        var keys = new CelValue[entries.Count];
+        var values = new CelValue[entries.Count];
+        for (int i = 0; i < keys.Length; i++)
         {
-            var key = entries[i].Key;
+            keys[i] = entries[i].Key;
+            values[i] = entries[i].Value;
+        }
+        return Create(keys, values);
+    }
+
+    /// <summary>
+    /// Builds a map from keys and the values at the same positions; returns an error value for
+    /// unsupported or repeated keys. A value is read only when its entry is.
+    /// </summary>
+    public static CelValue Create(IReadOnlyList<CelValue> keys, IReadOnlyList<CelValue> values)
+    {
+        var index = new Dictionary<MapKey, int>(keys.Count);
+        for (int i = 0; i < keys.Count; i++)
+        {
+            var key = keys[i];
             if (!MapKey.IsKeyType(key))
                 return new ErrorValue("unsupported map key type: '" + key.TypeName + "'");
             MapKey.TryFromValue(key, out var mk);
             if (!index.TryAdd(mk, i))
                 return new ErrorValue("Failed with repeated key: " + key);
         }
-        return new MapValue(entries, index);
+        return new MapValue(keys, values, index);
     }
 
-    public IReadOnlyList<KeyValuePair<CelValue, CelValue>> Entries => _entries;
+    public IReadOnlyList<CelValue> Keys { get; }
 
-    public int Count => _entries.Count;
+    public IEnumerable<KeyValuePair<CelValue, CelValue>> Entries
+    {
+        get
+        {
+            for (int i = 0; i < Keys.Count; i++)
+                yield return new KeyValuePair<CelValue, CelValue>(Keys[i], _values[i]);
+        }
+    }
+
+    public int Count => Keys.Count;
 
     public override string TypeName => "map";
 
@@ -518,7 +544,7 @@ internal sealed class MapValue : CelValue
     {
         if (MapKey.TryFromValue(key, out var mk) && _index.TryGetValue(mk, out var i))
         {
-            value = _entries[i].Value;
+            value = _values[i];
             return true;
         }
         value = null!;
@@ -530,7 +556,7 @@ internal sealed class MapValue : CelValue
     public override bool EqualsValue(CelValue other)
     {
         if (other is not MapValue m || m.Count != Count) return false;
-        foreach (var entry in _entries)
+        foreach (var entry in Entries)
         {
             if (!m.TryGet(entry.Key, out var otherValue)) return false;
             if (!entry.Value.EqualsValue(otherValue)) return false;
@@ -541,10 +567,10 @@ internal sealed class MapValue : CelValue
     public override string ToString()
     {
         var sb = new StringBuilder("{");
-        for (int i = 0; i < _entries.Count; i++)
+        foreach (var entry in Entries)
         {
-            if (i > 0) sb.Append(", ");
-            sb.Append(_entries[i].Key).Append(": ").Append(_entries[i].Value);
+            if (sb.Length > 1) sb.Append(", ");
+            sb.Append(entry.Key).Append(": ").Append(entry.Value);
         }
         return sb.Append('}').ToString();
     }

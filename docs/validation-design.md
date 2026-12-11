@@ -75,6 +75,11 @@ Any, Struct/Value/ListValue, Timestamp, Duration and FieldMask. Type registries 
 transitive file dependencies. Field numbers, not CLR or JSON spelling, identify
 fields in plans.
 
+The items of a repeated field and the values of a map field are converted when a
+rule reads them. A rule that reads none of them, such as an element count, does not
+depend on what they hold. An `Any` whose type the registry does not have has no CEL
+value; reading it is an evaluation failure.
+
 ## Resource limits
 
 The existing default limits remain: 32 nested messages, 100 materialized violations,
