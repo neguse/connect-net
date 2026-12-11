@@ -357,6 +357,51 @@ public class Re2PatternTests
     }
 
     [Fact]
+    public void SupplementaryCharacterInThePattern_IsOneCharacter()
+    {
+        // A quantifier applies to the whole character, not to the second half of its pair.
+        Assert.True(Matches("^\U0001F600*$", ""));
+        Assert.True(Matches("^\U0001F600*$", "\U0001F600\U0001F600"));
+        Assert.True(Matches("^a\U0001F600?b$", "ab"));
+        Assert.True(Matches("^\U0001F600{2}$", "\U0001F600\U0001F600"));
+        Assert.False(Matches("^\U0001F600{2}$", "\U0001F600"));
+        Assert.True(Matches("\U0001F600*[^a]", "\n"));
+        Assert.True(Matches("^\\Qa\U0001F600\\E+$", "a\U0001F600\U0001F600"));
+        Assert.False(Matches("^\\Qa\U0001F600\\E+$", "a\U0001F600a\U0001F600"));
+    }
+
+    [Fact]
+    public void SupplementaryCharacterInACharacterClass_IsRejected()
+    {
+        // Its two halves as two members would each match half of another character.
+        Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex("[ab\U0001F600]"));
+        Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex("[^\U0001F600]"));
+        Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex("[a-\U0001F600]"));
+        Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex(@"[\x{1F600}]"));
+    }
+
+    [Fact]
+    public void NonWordBoundary_IsNotInsideASupplementaryCharacter()
+    {
+        // Every position RE2 sees in these is a boundary: between the halves of a pair it sees none.
+        Assert.False(Matches(@"\B", "_\U0001F600_"));
+        Assert.False(Matches(@"\B", "a\U0001D4B3A"));
+        Assert.True(Matches(@"\B", "\U0001F600\U0001F600"));
+        Assert.True(Matches(@"^\B.\B$", "\U0001F600"));
+    }
+
+    [Fact]
+    public void NegatedCategory_MatchesOneSupplementaryCharacter()
+    {
+        Assert.True(Matches(@"^\P{L}$", "\U0001F600"));
+        Assert.False(Matches(@"^\P{L}{2}$", "\U0001F600"));
+        Assert.True(Matches(@"^\P{L}{3}$", "1\U0001F600-"));
+        Assert.False(Matches(@"^\P{L}$", "a"));
+        Assert.True(Matches(@"^\P{L}$", "\n"));
+        Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex(@"[\P{L}a]"));
+    }
+
+    [Fact]
     public void NegatedClass_MatchesOneSupplementaryCharacter()
     {
         Assert.True(Matches("^[^a]$", "\U0001F600"));

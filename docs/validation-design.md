@@ -52,6 +52,13 @@ syntax fails at compilation.
 A pattern runs on the regex engine that matches in time linear in the input, as RE2
 does, whenever that engine can run it. A pattern with a word boundary cannot, and runs
 on the backtracking engine under a per-match timeout.
+RE2 matches code points and the .NET engines match UTF-16 code units, so the translation
+keeps a supplementary character whole: `.`, a negated class and a negated category take
+its surrogate pair as one character, a supplementary character written in a pattern is
+one character to a quantifier, and `\B` does not hold inside a pair. A supplementary
+character as a member of a character class is rejected. A Unicode category is the one
+.NET has for code units, which holds no supplementary letter, mark, number, punctuation,
+symbol or separator: `\p{L}` does not match a letter above U+FFFF, and `\P{L}` matches it.
 
 Descriptors are compiled into message plans. The cache is keyed by descriptor
 identity and does not permanently root dynamically loaded descriptors. Recursive
