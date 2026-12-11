@@ -551,6 +551,10 @@ internal sealed class RuleProgramSet
             {
                 result = rule.Program.Evaluate(activation, ctx.Budget);
             }
+            catch (CelLimitException e)
+            {
+                throw new ValidationLimitExceededException($"error evaluating {rule.Source.Id}: {e.Message}", e);
+            }
             catch (CelEvaluationException e)
             {
                 throw new ValidationEvaluationException($"error evaluating {rule.Source.Id}: {e.Message}", e);

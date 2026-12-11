@@ -52,6 +52,41 @@ public class ValidateInterceptorTests
     }
 
     [Fact]
+    public async Task RequestBeyondALimit_IsAnsweredAsResourceExhausted()
+    {
+        var request = new ExpensiveTestMessage();
+        request.Values.AddRange(Enumerable.Range(1, 4000)); // 16 million iterations of the rule
+        var context = new UnaryServerContext("/test.TestService/Test", request, new ConnectContext());
+
+        var called = false;
+        var ex = await Assert.ThrowsAsync<ConnectException>(() => _interceptor.InterceptUnaryAsync(context, _ =>
+        {
+            called = true;
+            return Task.FromResult<IMessage>(new StringTestMessage());
+        }));
+
+        Assert.Equal(ConnectCode.ResourceExhausted, ex.Code);
+        Assert.Contains("budget", ex.Message);
+        Assert.False(called);
+    }
+
+    [Fact]
+    public async Task RuleThatFails_IsNotAnsweredAsTheCallersError()
+    {
+        var context = new UnaryServerContext(
+            "/test.TestService/Test", new DynRuntimeErrorTestMessage { A = 1 }, new ConnectContext());
+
+        var called = false;
+        await Assert.ThrowsAsync<ValidationEvaluationException>(() => _interceptor.InterceptUnaryAsync(context, _ =>
+        {
+            called = true;
+            return Task.FromResult<IMessage>(new StringTestMessage());
+        }));
+
+        Assert.False(called);
+    }
+
+    [Fact]
     public async Task ValidRequest_PassesThrough()
     {
         var request = new StringTestMessage

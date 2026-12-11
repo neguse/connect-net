@@ -164,7 +164,7 @@ public class ReadCostTests
     {
         Assert.Equal("true", Plan($"few.all(i, {expression})").Evaluate(Bindings()).ToString());
 
-        var ex = Assert.Throws<CelEvaluationException>(() => Plan($"items.all(i, {expression})").Evaluate(Bindings()));
+        var ex = Assert.Throws<CelLimitException>(() => Plan($"items.all(i, {expression})").Evaluate(Bindings()));
         Assert.Contains("budget", ex.Message);
     }
 }

@@ -112,7 +112,7 @@ public class AnyNestingTests
     {
         var msg = Read(field, Wrap(new StringTestMessage { Name = "Alice" }, ProtoValues.MaxNestingDepth + 1));
 
-        var ex = Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => _validator.Validate(msg));
         Assert.Contains("nesting exceeds limit", ex.Message);
     }
 
@@ -125,7 +125,7 @@ public class AnyNestingTests
         var msg = Read(field, Wrap(new StringTestMessage { Name = "Alice" }, ManyLayers));
         _validator.Validate((IMessage)Activator.CreateInstance(msg.GetType())!); // compile the plan outside the measurement
 
-        long allocated = AllocatedBy(() => Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg)));
+        long allocated = AllocatedBy(() => Assert.Throws<ValidationLimitExceededException>(() => _validator.Validate(msg)));
 
         Assert.InRange(allocated, 0, 2L * ProtoValues.MaxNestingDepth * msg.CalculateSize());
     }
@@ -183,7 +183,7 @@ public class AnyNestingTests
     {
         var msg = Pair(NameThenCode, CodeThenName, ProtoValues.MaxNestingDepth);
 
-        var ex = Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => _validator.Validate(msg));
         Assert.Contains("nesting exceeds limit", ex.Message);
     }
 
@@ -193,7 +193,7 @@ public class AnyNestingTests
         var msg = Pair(NameThenCode, AnotherName, ManyLayers);
         _validator.Validate(new AnyEqualityTestMessage()); // compile the plan outside the measurement
 
-        long allocated = AllocatedBy(() => Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(msg)));
+        long allocated = AllocatedBy(() => Assert.Throws<ValidationLimitExceededException>(() => _validator.Validate(msg)));
 
         Assert.InRange(allocated, 0, 2L * ProtoValues.MaxNestingDepth * msg.CalculateSize());
     }
@@ -226,7 +226,7 @@ public class AnyNestingTests
 
         Assert.True(_validator.Validate(Chains(NameThenCode, CodeThenName, rounds: 3)).IsValid);
         Assert.False(_validator.Validate(Chains(NameThenCode, AnotherName, rounds: 3)).IsValid);
-        var ex = Assert.Throws<ValidationEvaluationException>(() => _validator.Validate(Chains(NameThenCode, CodeThenName, rounds: 8)));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => _validator.Validate(Chains(NameThenCode, CodeThenName, rounds: 8)));
         Assert.Contains("nesting exceeds limit", ex.Message);
     }
 }

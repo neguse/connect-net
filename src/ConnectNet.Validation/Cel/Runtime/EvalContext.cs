@@ -26,14 +26,26 @@ internal abstract class Activation
     }
 }
 
-/// <summary>Raised when an evaluation exceeds its budget or is cancelled. Never absorbed by operators.</summary>
-internal sealed class CelEvaluationException : Exception
+/// <summary>Raised when an evaluation cannot go on: it is cancelled, or a value it reads cannot be read. Never absorbed by operators.</summary>
+internal class CelEvaluationException : Exception
 {
     public CelEvaluationException(string message) : base(message)
     {
     }
 
     public CelEvaluationException(string message, Exception inner) : base(message, inner)
+    {
+    }
+}
+
+/// <summary>
+/// Raised when an evaluation asks for more than it is allowed: the budget, the nesting that is
+/// followed, the time of one match. What it was given is too much to evaluate, whatever the
+/// answer would have been.
+/// </summary>
+internal sealed class CelLimitException : CelEvaluationException
+{
+    public CelLimitException(string message) : base(message)
     {
     }
 }
@@ -100,7 +112,7 @@ internal sealed class EvalBudget
     {
         _remaining -= cost;
         if (_remaining < 0)
-            throw new CelEvaluationException("evaluation budget exhausted");
+            throw new CelLimitException("evaluation budget exhausted");
         if (CancellationToken.IsCancellationRequested)
             throw new CelEvaluationException("evaluation cancelled", new OperationCanceledException(CancellationToken));
     }
