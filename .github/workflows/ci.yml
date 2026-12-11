@@ -35,6 +35,11 @@ jobs:
         working-directory: tools/protoc-gen-connect-csharp
         run: go test ./...
 
+      # The programs that write the regular expression corpus and the Unicode tables.
+      - name: RE2 reference tools
+        working-directory: tools/re2-reference
+        run: go vet ./...
+
       - name: Build
         run: dotnet build connect-net.slnx
 

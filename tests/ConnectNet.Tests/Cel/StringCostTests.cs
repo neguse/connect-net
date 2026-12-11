@@ -14,6 +14,7 @@ namespace ConnectNet.Tests.Cel;
 /// is charged for the text it reads and for a result that can outgrow it, and its work is
 /// linear in the charge.
 /// </summary>
+[Collection(Re2PatternTests.Cache)]
 public class StringCostTests
 {
     private const int TextLength = 10_000;
@@ -85,7 +86,6 @@ public class StringCostTests
     [InlineData("string(data) == ''")]
     [InlineData("bytes(text) == b''")]
     [InlineData("text + 'b' == ''")]
-    [InlineData("text.isEmail()")]
     [InlineData("text.isHostname()")]
     [InlineData("text.isUri()")]
     [InlineData("text.isUriRef()")]
@@ -99,6 +99,68 @@ public class StringCostTests
 
         Eval(expression, bindings, budget: 2 * TextLength + 100);
         Assert.Throws<CelLimitException>(() => Eval(expression, bindings, budget: TextLength - 1));
+    }
+
+    [Theory]
+    [InlineData("text.matches('^[a-z]+$')")]
+    [InlineData("text.matches('a$')")]
+    [InlineData("text.isEmail()")]
+    public void FunctionThatMatchesAPattern_IsChargedForTheWorkOfTheMatch(string expression)
+    {
+        var bindings = Bind(Text);
+
+        Eval(expression, bindings, budget: 4 * TextLength + 100);
+        Assert.Throws<CelLimitException>(() => Eval(expression, bindings, budget: TextLength - 1));
+    }
+
+    [Theory]
+    [InlineData("text.matches('^b')")]
+    [InlineData("text.matches('^a')")]
+    public void MatchThatIsSettledAtTheStartOfTheText_IsNotChargedForTheRest(string expression)
+    {
+        Eval(expression, Bind(Text), budget: 100);
+    }
+
+    [Fact]
+    public void MatchWithManyWaysThroughThePattern_IsChargedForEachOfThem()
+    {
+        // Sixty times the six branches are tried from every position.
+        var bindings = Bind(string.Concat(Enumerable.Repeat("abc", TextLength / 3)));
+
+        Assert.Throws<CelLimitException>(() => Eval("text.matches('(?:a|ab|abc|b|bc|c){0,60}x')", bindings, budget: 100 * TextLength));
+    }
+
+    [Fact]
+    public void Match_StopsAtWhatIsLeftOfTheBudget()
+    {
+        // Carried to its end this match takes more than ten billion steps.
+        var bindings = Bind(string.Concat(Enumerable.Repeat("abc", 1_000_000)));
+        var program = NewEnv().Compile("text.matches('(?:a|ab|abc|b|bc|c){0,300}x')");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.Throws<CelLimitException>(() => program.Evaluate(bindings, budget: 1_000_000));
+
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public void CompilingAPattern_IsChargedToTheEvaluationThatCompilesIt()
+    {
+        // A pattern the message brings: its program is a thousand times its text.
+        var bindings = Bind("x", other: "^charged-when-compiled-x{1000}$");
+
+        Assert.Throws<CelLimitException>(() => Eval("text.matches(other)", bindings, budget: 500));
+        Assert.Equal(BoolValue.False, Eval("text.matches(other)", bindings, budget: 500));
+    }
+
+    [Fact]
+    public void PatternTooLargeToCompile_IsAnErrorOfTheRule_AndIsCharged()
+    {
+        var bindings = Bind("x", other: string.Concat(Enumerable.Repeat("[^x]{1000}", 1200)));
+
+        Assert.Throws<CelLimitException>(() => Eval("text.matches(other)", bindings, budget: 100_000));
+        var result = Eval("text.matches(other)", bindings, budget: 100_000);
+        Assert.Contains("the pattern is too large", Assert.IsType<ErrorValue>(result).Message);
     }
 
     [Theory]

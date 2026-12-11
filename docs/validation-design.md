@@ -48,19 +48,19 @@ Equality, numeric comparison, map key lookup, short-circuiting, and error propag
 follow CEL rather than C# coercion rules. `has()` uses descriptor presence semantics.
 Comprehension macros have lexical bindings that cannot leak into an outer scope.
 
-Regular expressions use RE2 syntax and semantics, including ASCII shorthand
-classes. .NET regex behavior alone is not a compatibility oracle. Unsupported
-syntax fails at compilation.
-A pattern runs on the regex engine that matches in time linear in the input, as RE2
-does, whenever that engine can run it. A pattern with a word boundary cannot, and runs
-on the backtracking engine, as compiled code, under a per-match timeout.
-RE2 matches code points and the .NET engines match UTF-16 code units, so the translation
-keeps a supplementary character whole: `.`, a negated class and a negated category take
-its surrogate pair as one character, a supplementary character written in a pattern is
-one character to a quantifier, and `\B` does not hold inside a pair. A supplementary
-character as a member of a character class is rejected. A Unicode category is the one
-.NET has for code units, which holds no supplementary letter, mark, number, punctuation,
-symbol or separator: `\p{L}` does not match a letter above U+FFFF, and `\P{L}` matches it.
+Regular expressions are RE2 in the dialect of Go's `regexp` package, which is what
+protovalidate-go and cel-go match with: the patterns it accepts are accepted, the ones
+it rejects are rejected, and the same text matches. The validator has its own matcher
+for them and uses no regular expression engine of .NET, none of which is a
+compatibility oracle. A pattern is parsed into a program that is run over the code
+points of the text for all of its alternatives at once. Nothing backtracks, so a match
+takes work in proportion to the text and the program, whatever the pattern, and that
+work is counted as it is done.
+Classes are sets of code points. Shorthand and POSIX classes are ASCII, a Unicode class
+holds its category or script as the Unicode tables of Go have it, above U+FFFF too, and
+`(?i)` is Unicode simple case folding. A lone surrogate in the text is U+FFFD, as it is
+when the text is encoded, and a surrogate written in a pattern as a code point matches
+nothing. A pattern RE2 rejects is an error of the rule that uses it.
 
 Descriptors are compiled into message plans. The cache is keyed by descriptor
 identity and does not permanently root dynamically loaded descriptors. Recursive
@@ -106,7 +106,11 @@ One validation-wide budget covers CEL operations, comprehension iterations,
 collection traversal, the strings and bytes a function reads, and produced
 collection/string/byte values. A function's work is linear in what it is
 charged, so repeating a call cannot outrun the budget. Nested rules
-and repeated elements cannot reset it. Evaluation has a finite default budget and
+and repeated elements cannot reset it. A regular expression match is charged for the
+instructions of the program it reaches and stops at what is left of the budget, and
+compiling a pattern is charged to the evaluation that compiles it. A pattern is bounded
+by itself as well: by the work of compiling it, by its nesting, and by the copies its
+counted repetitions make. Evaluation has a finite default budget and
 supports cancellation. Budget exhaustion is an evaluation failure and never a
 successful or partially successful validation. It is told apart from a rule that
 fails: reaching a limit follows from what the message holds, so the interceptor
@@ -135,9 +139,9 @@ the server interceptor.
 What a message supplies does not stay behind after its validation. A time zone name
 is looked up only when it has the form of a name in the time zone database, and is
 remembered only when it resolves; each lookup the platform has to make is charged to
-the budget. Compiled patterns are cached up to a fixed number of patterns and of
-characters, and when a pattern does not fit, the cache is emptied and refills from the
-patterns in use.
+the budget. Compiled patterns are cached up to a fixed number of patterns and a fixed
+sum of their sizes, and when a pattern does not fit, the cache is emptied and refills
+from the patterns in use.
 
 ## Verification
 
@@ -183,6 +187,8 @@ Acceptance requires all of the following, with no ignored failures:
 3. All 2,872 pinned Protovalidate cases pass with `--strict_error --strict_message`.
 4. Regression tests cover ASCII regex classes, nanosecond time, numeric boundaries,
    absent fields, nested map/repeated rules, extension identity and recursive schemas.
+   The regular expression matcher answers a corpus of random patterns and texts as Go's
+   `regexp` answers it; `tools/re2-reference` writes the corpus and the Unicode tables.
 5. Limits and cancellation tests demonstrate bounded violations, traversal,
    comprehensions, output construction, compilation and diagnostic allocation.
 6. Concurrent validations share plans without sharing request state; separate

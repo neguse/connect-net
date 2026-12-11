@@ -86,10 +86,13 @@ the stable contract.
 ## Resource limits
 
 The existing limits remain: 32 nested messages, 100 materialized violations
-(`ValidationResult.Truncated`), 512 characters per stored violation message, and a 100 ms
-cap per regular expression match. New is one evaluation budget per validation call
+(`ValidationResult.Truncated`) and 512 characters per stored violation message. New is
+one evaluation budget per validation call
 (`ProtoValidator.DefaultEvaluationBudget`), covering CEL operations, comprehension
-iterations, the strings and bytes a function reads, produced collection, string and byte
-sizes, and the fields, items and map entries traversed. Exhausting it throws `ValidationLimitExceededException`; a message is never
+iterations, the strings and bytes a function reads, the work of a regular expression
+match, produced collection, string and byte
+sizes, and the fields, items and map entries traversed. It takes the place of the 100 ms
+cap per regular expression match: a match is bounded by the work it does, not by the
+clock. Exhausting it throws `ValidationLimitExceededException`; a message is never
 partially validated. `ProtoValidator.Validate(message, cancellationToken)` cancels through
 the same path.

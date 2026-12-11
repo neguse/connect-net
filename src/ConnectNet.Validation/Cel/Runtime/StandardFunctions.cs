@@ -442,19 +442,18 @@ internal static class StandardFunctions
     {
         if (a.Length != 2 || a[0] is not StringValue s || a[1] is not StringValue pattern)
             return ErrorValue.NoSuchOverload(FunctionNames.Matches, a);
-        ctx.Consume(s.Value.Length + pattern.Value.Length);
-        try
-        {
-            return BoolValue.Of(Re2Pattern.GetRegex(pattern.Value).IsMatch(s.Value));
-        }
-        catch (ArgumentException e)
-        {
-            return new ErrorValue("invalid regular expression: " + e.Message);
-        }
-        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
-        {
-            throw new CelLimitException("regular expression match timed out");
-        }
+        // Charged are finding the pattern, compiling it when it was not kept, and the work
+        // of the match, which reads the text only as far as it has to.
+        ctx.Consume(pattern.Value.Length);
+        var compiled = Re2Pattern.Get(pattern.Value, out var compileCost);
+        ctx.Consume(compileCost);
+        if (compiled.Program == null)
+            return new ErrorValue("invalid regular expression: " + compiled.Error);
+
+        // The match stops at what is left of the budget, and charging its steps then fails.
+        var matched = compiled.Program.IsMatch(s.Value, ctx.Remaining, out var steps);
+        ctx.Consume(steps);
+        return BoolValue.Of(matched);
     }
 
     // ---- types and conversions ----

@@ -62,7 +62,7 @@ internal static class ProtovalidateFunctions
         yield return (new FunctionDecl("isHostname").AddMemberOverload("string_is_hostname_bool", b, s),
             new DelegateFunction("isHostname", (ctx, a) => StringCheck(ctx, "isHostname", a, StringRules.IsHostname)));
         yield return (new FunctionDecl("isEmail").AddMemberOverload("string_is_email_bool", b, s),
-            new DelegateFunction("isEmail", (ctx, a) => StringCheck(ctx, "isEmail", a, StringRules.IsEmail)));
+            new DelegateFunction("isEmail", IsEmail));
         yield return (new FunctionDecl("isUri").AddMemberOverload("string_is_uri_bool", b, s),
             new DelegateFunction("isUri", (ctx, a) => StringCheck(ctx, "isUri", a, StringRules.IsUri)));
         yield return (new FunctionDecl("isUriRef").AddMemberOverload("string_is_uri_ref_bool", b, s),
@@ -137,6 +137,16 @@ internal static class ProtovalidateFunctions
                 ctx.Consume(y.Length);
                 return x.AsSpan().EndsWith(y);
             }));
+    }
+
+    private static CelValue IsEmail(EvalContext ctx, CelValue[] a)
+    {
+        if (a.Length != 1 || a[0] is not StringValue v)
+            return ErrorValue.NoSuchOverload("isEmail", a);
+        // The check is a pattern match, charged for its work like any other.
+        var valid = StringRules.IsEmail(v.Value, ctx.Remaining, out var steps);
+        ctx.Consume(steps);
+        return BoolValue.Of(valid);
     }
 
     private static CelValue StringCheck(EvalContext ctx, string name, CelValue[] a, Func<string, bool> check)
