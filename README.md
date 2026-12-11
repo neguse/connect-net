@@ -291,7 +291,7 @@ On the client:
 - **Request headers** in `CallOptions.Headers` are sent in the first WebSocket message, so the server must list them in `AllowedHeaders`. A header the protocol reserves, such as `Cookie`, fails the call.
 - **The connection** is not the channel's `HttpClient`. `WebSocket.Configure` receives the `ClientWebSocketOptions` of each call: certificates, a proxy, the keep-alive interval. A header set there with `SetRequestHeader` is sent on the handshake, where HTTP middleware sees it and the allow list does not apply.
 - **A refused handshake** fails the call. On .NET 8 and later the error is the Connect error in the response, or the code for its HTTP status; on Unity it is `unavailable`, because the status is not exposed there.
-- **Redirects** of the handshake are not followed, on .NET 8 and later and on Unity. An older .NET runtime uses the .NET Standard build, and its `ClientWebSocket` follows them.
+- **Redirects** of the handshake are not followed, on .NET 8 and later and on Unity. An older .NET runtime uses the .NET Standard build, and its `ClientWebSocket` follows them: the call then runs against the host the redirect names, which receives its request headers, credentials included, and its messages.
 
 ## Configuration
 
