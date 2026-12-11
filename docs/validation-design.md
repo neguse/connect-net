@@ -95,6 +95,13 @@ must allow every bounded official conformance input with default settings while
 rejecting deliberately excessive inputs. No unbounded execution mode is used by
 the server interceptor.
 
+What a message supplies does not stay behind after its validation. A time zone name
+is looked up only when it has the form of a name in the time zone database, and is
+remembered only when it resolves; each lookup the platform has to make is charged to
+the budget. Compiled patterns are cached up to a fixed number of patterns and of
+characters, and when a pattern does not fit, the cache is emptied and refills from the
+patterns in use.
+
 ## Verification
 
 The compatibility baselines are immutable upstream revisions:

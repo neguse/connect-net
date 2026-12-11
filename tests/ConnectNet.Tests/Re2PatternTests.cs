@@ -358,4 +358,53 @@ public class Re2PatternTests
         Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex(@"^\x{$"));
         Assert.Throws<ArgumentException>(() => Re2Pattern.GetRegex(@"^\x{$"));
     }
+
+    // --- what the cache keeps ---
+
+    [Theory]
+    [InlineData(5000, 20)]
+    [InlineData(400, 10_000)]
+    public void ManyPatterns_AreKeptOnlyUpToTheBounds(int count, int length)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Re2Pattern.GetRegex("^" + i.ToString("D8") + new string('a', length - 9));
+            var (patterns, chars) = Re2Pattern.Cached;
+            Assert.InRange(patterns, 0, 1024);
+            Assert.InRange(chars, 0, 1 << 20);
+        }
+    }
+
+    [Fact]
+    public void PatternInUse_ComesBackAfterTheCacheWasEmptied()
+    {
+        var before = Re2Pattern.GetRegex("^in-use-[a-z]+$");
+        for (int i = 0; i < 2000; i++)
+        {
+            Re2Pattern.GetRegex("^made-up-" + i + "$");
+        }
+
+        var after = Re2Pattern.GetRegex("^in-use-[a-z]+$");
+
+        Assert.NotSame(before, after);
+        Assert.Same(after, Re2Pattern.GetRegex("^in-use-[a-z]+$"));
+        Assert.True(after.IsMatch("in-use-abc"));
+    }
+
+    [Fact]
+    public void PatternLongerThanTheCache_IsCompiledForEachUse()
+    {
+        var pattern = "^" + new string('a', (1 << 20) + 1) + "$";
+
+        Assert.NotSame(Re2Pattern.GetRegex(pattern), Re2Pattern.GetRegex(pattern));
+    }
+
+    [Fact]
+    public void InvalidPattern_IsKeptToo()
+    {
+        var first = Assert.ThrowsAny<ArgumentException>(() => Re2Pattern.GetRegex("^kept-invalid-(["));
+        var second = Assert.ThrowsAny<ArgumentException>(() => Re2Pattern.GetRegex("^kept-invalid-(["));
+
+        Assert.Equal(first.Message, second.Message);
+    }
 }

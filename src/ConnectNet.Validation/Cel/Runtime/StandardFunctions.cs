@@ -59,16 +59,16 @@ internal static class StandardFunctions
         registry.Add(Fn(FunctionNames.Bytes, ToBytes));
         registry.Add(Fn(FunctionNames.Timestamp, ToTimestamp));
         registry.Add(Fn(FunctionNames.Duration, ToDuration));
-        registry.Add(Fn(FunctionNames.GetFullYear, (ctx, a) => TimeAccessor(FunctionNames.GetFullYear, a, t => t.Year, null)));
-        registry.Add(Fn(FunctionNames.GetMonth, (ctx, a) => TimeAccessor(FunctionNames.GetMonth, a, t => t.Month - 1, null)));
-        registry.Add(Fn(FunctionNames.GetDayOfYear, (ctx, a) => TimeAccessor(FunctionNames.GetDayOfYear, a, t => t.DayOfYear - 1, null)));
-        registry.Add(Fn(FunctionNames.GetDayOfMonth, (ctx, a) => TimeAccessor(FunctionNames.GetDayOfMonth, a, t => t.Day - 1, null)));
-        registry.Add(Fn(FunctionNames.GetDate, (ctx, a) => TimeAccessor(FunctionNames.GetDate, a, t => t.Day, null)));
-        registry.Add(Fn(FunctionNames.GetDayOfWeek, (ctx, a) => TimeAccessor(FunctionNames.GetDayOfWeek, a, t => (int)t.DayOfWeek, null)));
-        registry.Add(Fn(FunctionNames.GetHours, (ctx, a) => TimeAccessor(FunctionNames.GetHours, a, t => t.Hour, d => d / 3_600_000_000_000L)));
-        registry.Add(Fn(FunctionNames.GetMinutes, (ctx, a) => TimeAccessor(FunctionNames.GetMinutes, a, t => t.Minute, d => d / 60_000_000_000L)));
-        registry.Add(Fn(FunctionNames.GetSeconds, (ctx, a) => TimeAccessor(FunctionNames.GetSeconds, a, t => t.Second, d => d / 1_000_000_000L)));
-        registry.Add(Fn(FunctionNames.GetMilliseconds, (ctx, a) => TimeAccessor(FunctionNames.GetMilliseconds, a, t => (int)(t.Ticks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMillisecond), d => d % 1_000_000_000L / 1_000_000L)));
+        registry.Add(Fn(FunctionNames.GetFullYear, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetFullYear, a, t => t.Year, null)));
+        registry.Add(Fn(FunctionNames.GetMonth, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetMonth, a, t => t.Month - 1, null)));
+        registry.Add(Fn(FunctionNames.GetDayOfYear, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetDayOfYear, a, t => t.DayOfYear - 1, null)));
+        registry.Add(Fn(FunctionNames.GetDayOfMonth, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetDayOfMonth, a, t => t.Day - 1, null)));
+        registry.Add(Fn(FunctionNames.GetDate, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetDate, a, t => t.Day, null)));
+        registry.Add(Fn(FunctionNames.GetDayOfWeek, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetDayOfWeek, a, t => (int)t.DayOfWeek, null)));
+        registry.Add(Fn(FunctionNames.GetHours, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetHours, a, t => t.Hour, d => d / 3_600_000_000_000L)));
+        registry.Add(Fn(FunctionNames.GetMinutes, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetMinutes, a, t => t.Minute, d => d / 60_000_000_000L)));
+        registry.Add(Fn(FunctionNames.GetSeconds, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetSeconds, a, t => t.Second, d => d / 1_000_000_000L)));
+        registry.Add(Fn(FunctionNames.GetMilliseconds, (ctx, a) => TimeAccessor(ctx, FunctionNames.GetMilliseconds, a, t => (int)(t.Ticks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMillisecond), d => d % 1_000_000_000L / 1_000_000L)));
         return registry;
     }
 
@@ -611,7 +611,7 @@ internal static class StandardFunctions
 
     // ---- time accessors ----
 
-    private static CelValue TimeAccessor(string name, CelValue[] a, Func<DateTime, long> timestampPart,
+    private static CelValue TimeAccessor(EvalContext ctx, string name, CelValue[] a, Func<DateTime, long> timestampPart,
         Func<long, long>? durationPart)
     {
         if (a.Length == 1 && a[0] is DurationValue d && durationPart != null)
@@ -622,7 +622,7 @@ internal static class StandardFunctions
                 return IntValue.Of(timestampPart(t.ToDateTime()));
             if (a.Length == 2 && a[1] is StringValue tz)
             {
-                var local = ToTimeZone(t, tz.Value, out var error);
+                var local = ToTimeZone(ctx, t, tz.Value, out var error);
                 if (error != null) return error;
                 return IntValue.Of(timestampPart(local));
             }
@@ -631,16 +631,17 @@ internal static class StandardFunctions
     }
 
     /// <summary>The wall-clock date-time of a timestamp in a named or fixed-offset time zone.</summary>
-    internal static DateTime ToTimeZone(TimestampValue t, string tz, out ErrorValue? error)
+    internal static DateTime ToTimeZone(EvalContext ctx, TimestampValue t, string tz, out ErrorValue? error)
     {
         error = null;
         var utc = t.ToDateTime();
+        ctx.Consume(tz.Length);
         int colon = tz.IndexOf(':');
         if (colon < 0)
         {
             if (tz == "UTC")
                 return utc;
-            var zone = TimeZones.Find(tz);
+            var zone = TimeZones.Find(ctx, tz);
             if (zone == null)
             {
                 error = new ErrorValue("unknown time zone " + tz);
