@@ -32,7 +32,8 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
 
     private static readonly byte[] ClientEnd = { ConnectWebSocket.MarkerClientEnd };
 
-    private readonly Uri _uri;
+    private readonly Uri _baseUri;
+    private readonly string _procedure;
     private readonly string _subprotocol;
     private readonly ICodec _codec;
     private readonly bool _textCodec;
@@ -67,7 +68,8 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
         bool singleResponse,
         CancellationToken ct)
     {
-        _uri = BuildUri(baseUri, procedure, options?.Timeout);
+        _baseUri = baseUri;
+        _procedure = procedure;
         _subprotocol = ConnectWebSocket.SubprotocolPrefix + codec.Name;
         _codec = codec;
         _textCodec = ConnectWebSocket.IsTextCodec(codec);
@@ -84,7 +86,8 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
     /// The procedure's URL as a WebSocket URL. The timeout travels in the query string,
     /// because a browser cannot set a header on the handshake.
     /// </summary>
-    internal static Uri BuildUri(Uri baseUri, string procedure, TimeSpan? timeout)
+    /// <param name="timeoutMs">The time the call has left when it connects, or null for a call without a timeout.</param>
+    internal static Uri BuildUri(Uri baseUri, string procedure, long? timeoutMs)
     {
         var http = ConnectChannel.BuildProcedureUri(baseUri, procedure);
         var builder = new UriBuilder(http)
@@ -92,11 +95,9 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
             Scheme = string.Equals(http.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ? "wss" : "ws",
             Port = http.IsDefaultPort ? -1 : http.Port,
         };
-        if (timeout is TimeSpan value)
+        if (timeoutMs is long value && value <= MaxTimeoutMs)
         {
-            var timeoutMs = Math.Max(0, (long)value.TotalMilliseconds);
-            if (timeoutMs <= MaxTimeoutMs)
-                builder.Query = ConnectWebSocket.TimeoutQueryParameter + "=" + timeoutMs.ToString(CultureInfo.InvariantCulture);
+            builder.Query = ConnectWebSocket.TimeoutQueryParameter + "=" + value.ToString(CultureInfo.InvariantCulture);
         }
         return builder.Uri;
     }
@@ -129,7 +130,8 @@ internal sealed class WebSocketCall<TReq, TRes> : IDisposable
             var metadata = RequestMetadata(_options?.Headers);
             socket.Options.AddSubProtocol(_subprotocol);
             _channelOptions.WebSocket.Configure?.Invoke(socket.Options);
-            await WebSocketHandshake.ConnectAsync(socket, _uri, _channelOptions.MaxResponseBytes, _scope.Token).ConfigureAwait(false);
+            var uri = BuildUri(_baseUri, _procedure, _scope.MillisecondsLeft());
+            await WebSocketHandshake.ConnectAsync(socket, uri, _channelOptions.MaxResponseBytes, _scope.Token).ConfigureAwait(false);
             if (!string.Equals(socket.SubProtocol, _subprotocol, StringComparison.Ordinal))
             {
                 throw new ConnectException(ConnectCode.Internal,

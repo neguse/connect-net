@@ -91,10 +91,7 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
             httpRequest.Headers.Add("Connect-Accept-Encoding", string.Join(", ", _channelOptions.Decompressors.Select(d => d.Name)));
         }
 
-        if (_options?.Timeout is TimeSpan timeout)
-        {
-            httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
-        }
+        _scope.AddTimeLeftTo(httpRequest.Headers);
 
         HttpRequestMetadata.AddTo(httpRequest.Headers, _options?.Headers);
 

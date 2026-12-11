@@ -318,9 +318,9 @@ public sealed class ConnectChannel : IDisposable
         {
             if (options?.UseGet == true)
             {
-                return await SendUnaryGetCoreAsync<TRes>(procedure, request, options, scope.Token).ConfigureAwait(false);
+                return await SendUnaryGetCoreAsync<TRes>(procedure, request, options, scope).ConfigureAwait(false);
             }
-            return await SendUnaryPostCoreAsync<TRes>(procedure, request, options, scope.Token).ConfigureAwait(false);
+            return await SendUnaryPostCoreAsync<TRes>(procedure, request, options, scope).ConfigureAwait(false);
         }
         catch (Exception ex) when (scope.ShouldNormalize(ex))
         {
@@ -332,9 +332,10 @@ public sealed class ConnectChannel : IDisposable
         string procedure,
         IMessage request,
         CallOptions? options,
-        CancellationToken ct)
+        ClientCallScope scope)
         where TRes : IMessage<TRes>, new()
     {
+        var ct = scope.Token;
         var uri = ProcedureUri(procedure);
 
         // Serialize directly into a pooled buffer; the HttpContent borrows it (no ToArray()).
@@ -370,10 +371,7 @@ public sealed class ConnectChannel : IDisposable
                 httpRequest.Headers.Add("Accept-Encoding", _acceptEncodingHeader);
             }
 
-            if (options?.Timeout is TimeSpan timeout)
-            {
-                httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
-            }
+            scope.AddTimeLeftTo(httpRequest.Headers);
 
             HttpRequestMetadata.AddTo(httpRequest.Headers, options?.Headers);
 
@@ -496,9 +494,10 @@ public sealed class ConnectChannel : IDisposable
         string procedure,
         IMessage request,
         CallOptions? options,
-        CancellationToken ct)
+        ClientCallScope scope)
         where TRes : IMessage<TRes>, new()
     {
+        var ct = scope.Token;
         var body = _codec.SerializeToArray(request);
         var messageEncoded = Base64UrlEncode(body);
 
@@ -515,10 +514,7 @@ public sealed class ConnectChannel : IDisposable
             httpRequest.Headers.Add("Accept-Encoding", string.Join(", ", _channelOptions.Decompressors.Select(d => d.Name)));
         }
 
-        if (options?.Timeout is TimeSpan timeout)
-        {
-            httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
-        }
+        scope.AddTimeLeftTo(httpRequest.Headers);
 
         HttpRequestMetadata.AddTo(httpRequest.Headers, options?.Headers);
 
@@ -650,7 +646,7 @@ public sealed class ConnectChannel : IDisposable
         where TRes : IMessage<TRes>, new()
     {
         using var scope = new ClientCallScope(options?.Timeout, ct);
-        await using var enumerator = ServerStreamCoreAsync<TReq, TRes>(procedure, request, options, scope.Token)
+        await using var enumerator = ServerStreamCoreAsync<TReq, TRes>(procedure, request, options, scope)
             .GetAsyncEnumerator();
         while (true)
         {
@@ -673,10 +669,11 @@ public sealed class ConnectChannel : IDisposable
         string procedure,
         TReq request,
         CallOptions? options,
-        [EnumeratorCancellation] CancellationToken ct)
+        ClientCallScope scope)
         where TReq : IMessage<TReq>
         where TRes : IMessage<TRes>, new()
     {
+        var ct = scope.Token;
         var uri = ProcedureUri(procedure);
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, uri) { Version = Http2 };
@@ -715,10 +712,7 @@ public sealed class ConnectChannel : IDisposable
             httpRequest.Headers.TryAddWithoutValidation("Connect-Accept-Encoding", _acceptEncodingHeader);
         }
 
-        if (options?.Timeout is TimeSpan timeout)
-        {
-            httpRequest.Headers.Add("Connect-Timeout-Ms", ((long)timeout.TotalMilliseconds).ToString());
-        }
+        scope.AddTimeLeftTo(httpRequest.Headers);
 
         HttpRequestMetadata.AddTo(httpRequest.Headers, options?.Headers);
 

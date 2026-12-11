@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
@@ -225,7 +226,48 @@ public class WebSocketClientTests : IAsyncLifetime
         {
             await call.CloseAndReceiveAsync();
 
-            Assert.Equal(TimeSpan.FromSeconds(30), _greeter.LastTimeout);
+            // What it took to connect is gone from the 30 s.
+            Assert.InRange(_greeter.LastTimeout!.Value, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
+        }
+    }
+
+    [Fact]
+    public async Task Timeout_OfACallFirstUsedSomeTimeIn_ReachesTheServiceAsTheTimeThatIsLeft()
+    {
+        var (client, channel) = Client();
+        using (channel)
+        using (var call = client.CollectHellosAsync(new CallOptions { Timeout = TimeSpan.FromSeconds(30) }))
+        {
+            var watch = Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 300)
+            {
+                await Task.Delay(10);
+            }
+
+            await call.CloseAndReceiveAsync();
+
+            Assert.InRange(_greeter.LastTimeout!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(29_700));
+        }
+    }
+
+    [Fact]
+    public async Task Call_FirstUsedAfterItsDeadline_IsDeadlineExceeded_AndDoesNotConnect()
+    {
+        _greeter.LastTimeout = null;
+        var (client, channel) = Client();
+        using (channel)
+        using (var call = client.CollectHellosAsync(new CallOptions { Timeout = TimeSpan.FromMilliseconds(50) }))
+        {
+            var watch = Stopwatch.StartNew();
+            while (watch.ElapsedMilliseconds < 100)
+            {
+                await Task.Delay(10);
+            }
+
+            var ended = await Assert.ThrowsAsync<ConnectException>(() => call.CloseAndReceiveAsync());
+
+            Assert.Equal(ConnectCode.DeadlineExceeded, ended.Code);
+            Assert.Null(_greeter.LastTimeout);
         }
     }
 
@@ -447,9 +489,7 @@ public class WebSocketClientTests : IAsyncLifetime
     [InlineData("http://example.com", "/pkg.Service/Method", 10_000_000_000L, "ws://example.com/pkg.Service/Method")]
     public void BuildUri_IsTheProceduresUrlAsAWebSocketUrl(string baseUri, string procedure, long? timeoutMs, string expected)
     {
-        TimeSpan? timeout = timeoutMs is long ms ? TimeSpan.FromMilliseconds(ms) : null;
-
-        var uri = WebSocketCall<HelloRequest, HelloResponse>.BuildUri(new Uri(baseUri), procedure, timeout);
+        var uri = WebSocketCall<HelloRequest, HelloResponse>.BuildUri(new Uri(baseUri), procedure, timeoutMs);
 
         Assert.Equal(expected, uri.AbsoluteUri);
     }
