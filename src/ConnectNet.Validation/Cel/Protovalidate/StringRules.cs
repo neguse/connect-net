@@ -1,6 +1,6 @@
 using System;
 using System.Text;
-using System.Text.RegularExpressions;
+using ConnectNet.Validation.Internal.Re2;
 
 namespace ConnectNet.Validation.Cel.Protovalidate;
 
@@ -11,20 +11,17 @@ namespace ConnectNet.Validation.Cel.Protovalidate;
 /// </summary>
 internal static class StringRules
 {
-    private static readonly Regex EmailRegex = new(
-        "^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\\z",
-        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(100));
+    // The pattern of the reference implementation, which is the one of the HTML standard.
+    private static readonly Re2Program Email = Re2Program.Compile(
+        "^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$",
+        out _, out _)!;
 
-    public static bool IsEmail(string value)
-    {
-        // The reference regex is ASCII-only; a non-ASCII byte cannot match any class, so a
-        // code point check up front keeps the .NET regex honest about UTF-16 pairs.
-        foreach (var c in value)
-        {
-            if (c > 0x7f) return false;
-        }
-        return EmailRegex.IsMatch(value);
-    }
+    /// <summary>
+    /// Whether the value is an email address. <paramref name="steps"/> is the work done; the
+    /// check stops once that is more than <paramref name="maxSteps"/>, and its answer then
+    /// means nothing.
+    /// </summary>
+    public static bool IsEmail(string value, long maxSteps, out long steps) => Email.IsMatch(value, maxSteps, out steps);
 
     public static bool IsUri(string value) => new UriParser(Encoding.UTF8.GetBytes(value)).Uri();
 

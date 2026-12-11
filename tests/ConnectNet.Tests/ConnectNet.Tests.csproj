@@ -11,6 +11,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="Re2Corpus.jsonl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/ConnectNet/ConnectNet.csproj" />
     <ProjectReference Include="../../src/ConnectNet.Client/ConnectNet.Client.csproj" />
     <ProjectReference Include="../../src/ConnectNet.Server/ConnectNet.Server.csproj" />
