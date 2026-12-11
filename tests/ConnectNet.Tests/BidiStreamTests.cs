@@ -90,6 +90,53 @@ public class BidiStreamTests
         }
     }
 
+    [Fact]
+    public async Task BidiStream_ClosedBeforeAnyMessage_EndsTheRequestStream()
+    {
+        var (server, channel) = CreateSetup();
+        using (server)
+        {
+            using var call = channel.BidiStreamAsync<HelloRequest, HelloResponse>(
+                "/example.GreeterService/SayHelloBidiStream");
+
+            // Nothing has started the request yet, and the service answers only once the
+            // request stream has ended.
+            var responses = new List<string>();
+            async Task ReadAsync()
+            {
+                await foreach (var response in call.CompleteAndReadAsync())
+                {
+                    responses.Add(response.Message);
+                }
+            }
+            await ReadAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Empty(responses);
+        }
+    }
+
+    [Fact]
+    public async Task BidiStream_ClosedBeforeAnyMessage_ReportsTheServicesError()
+    {
+        var (server, channel) = CreateSetup();
+        using (server)
+        {
+            using var call = channel.BidiStreamAsync<HelloRequest, HelloResponse>(
+                "/example.GreeterService/SayHelloBidiStreamError");
+
+            call.CloseSend();
+            async Task ReadAsync()
+            {
+                await foreach (var _ in call.ReadResponsesAsync())
+                {
+                }
+            }
+            var ex = await Assert.ThrowsAsync<ConnectException>(() => ReadAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+
+            Assert.Equal("bidi stream error", ex.Message);
+        }
+    }
+
     // --- Test service ---
 
     private class BidiStreamGreeterService

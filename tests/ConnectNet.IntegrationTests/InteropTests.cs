@@ -214,4 +214,26 @@ public class InteropTests
         Assert.Equal("Hello ALICE", messages[0]);
         Assert.Equal("Hello BOB", messages[1]);
     }
+
+    [Fact]
+    public async Task Interop_BidiStream_ClosedBeforeAnyMessage()
+    {
+        var channel = ConnectChannel.ForAddress(_fixture.BaseUrl, new() { HttpClient = _httpClient });
+        using var call = channel.BidiStreamAsync<HelloRequest, HelloResponse>(
+            "/example.GreeterService/Chat");
+
+        // The server answers once the request stream has ended, and nothing has started the
+        // request yet.
+        var messages = new List<string>();
+        async Task ReadAsync()
+        {
+            await foreach (var response in call.CompleteAndReadAsync())
+            {
+                messages.Add(response.Message);
+            }
+        }
+        await ReadAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(messages);
+    }
 }
