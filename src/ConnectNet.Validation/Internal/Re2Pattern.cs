@@ -81,11 +81,16 @@ internal static class Re2Pattern
 
     // Caches compilation outcomes, failures included, so an invalid pattern is discovered once
     // instead of re-translated for every value it is evaluated against. Patterns come from
-    // .proto definitions, but descriptors can be loaded at runtime (per-tenant schemas), so
-    // the cache is bounded: past the cap, patterns compile per call rather than growing
-    // process-lifetime state.
+    // .proto definitions, but descriptors can be loaded at runtime (per-tenant schemas), and a
+    // rule can take its pattern from the message it validates, so the cache is bounded in the
+    // number of patterns and in their text. When a pattern does not fit, the cache is emptied
+    // and starts again: the patterns in use come back with their next use, and the others do
+    // not stay to keep them out.
     private const int MaxCacheEntries = 1024;
+    private const int MaxCachedChars = 1 << 20;
     private static readonly ConcurrentDictionary<string, CacheEntry> Cache = new();
+    private static readonly object CacheLock = new();
+    private static int s_cachedChars;
 
     private sealed class CacheEntry
     {
@@ -102,14 +107,44 @@ internal static class Re2Pattern
     public static Regex GetRegex(string pattern)
     {
         if (!Cache.TryGetValue(pattern, out var entry))
-        {
-            entry = Compile(pattern);
-            if (Cache.Count < MaxCacheEntries)
-                entry = Cache.GetOrAdd(pattern, entry);
-        }
+            entry = Keep(pattern, Compile(pattern));
         if (entry.Error != null)
             throw new ArgumentException(entry.Error);
         return entry.Regex!;
+    }
+
+    /// <summary>The number of patterns kept, and the length of their text.</summary>
+    internal static (int Patterns, int Chars) Cached
+    {
+        get
+        {
+            lock (CacheLock)
+                return (Cache.Count, s_cachedChars);
+        }
+    }
+
+    /// <summary>
+    /// Puts a compiled pattern in the cache and returns the entry now there for it. A pattern
+    /// longer than the cache holds is not kept.
+    /// </summary>
+    private static CacheEntry Keep(string pattern, CacheEntry entry)
+    {
+        if (pattern.Length > MaxCachedChars)
+            return entry;
+
+        lock (CacheLock)
+        {
+            if (Cache.TryGetValue(pattern, out var existing))
+                return existing;
+            if (Cache.Count >= MaxCacheEntries || s_cachedChars + pattern.Length > MaxCachedChars)
+            {
+                Cache.Clear();
+                s_cachedChars = 0;
+            }
+            Cache[pattern] = entry;
+            s_cachedChars += pattern.Length;
+            return entry;
+        }
     }
 
     private static CacheEntry Compile(string pattern)

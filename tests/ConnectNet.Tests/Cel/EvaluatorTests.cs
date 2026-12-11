@@ -17,6 +17,7 @@ public class EvaluatorTests
         .AddVariable("x", CelType.Int)
         .AddVariable("s", CelType.String)
         .AddVariable("ints", CelType.List(CelType.Int))
+        .AddVariable("names", CelType.List(CelType.String))
         .AddVariable("m", CelType.Map(CelType.String, CelType.Int))
         .AddVariable("d", CelType.Dyn);
 
@@ -315,6 +316,52 @@ public class EvaluatorTests
         // Errors inside logical operators do not hide an exhausted budget.
         var absorbing = NewEnv().Compile("false || ints.map(i, ints.map(j, ints.map(k, i + j + k))).size() > 0");
         Assert.Throws<CelEvaluationException>(() => absorbing.Evaluate(Bindings, budget: 20));
+    }
+
+    [Theory]
+    [InlineData("timestamp('2026-01-05T03:00:00Z').getHours('Asia/Tokyo')", "12")]
+    [InlineData("timestamp('2026-01-05T03:00:00Z').getHours('US/Central')", "21")]
+    [InlineData("timestamp('2026-01-05T03:00:00Z').getDayOfWeek('America/Los_Angeles')", "0")]
+    public void TimeZoneNames_Resolve(string expr, string expected)
+    {
+        Assert.Equal(expected, EvalString(expr));
+    }
+
+    [Theory]
+    [InlineData("timestamp(0).getHours('Asia//Tokyo')")]
+    [InlineData("timestamp(0).getHours('/Asia/Tokyo')")]
+    [InlineData("timestamp(0).getHours('Asia/../Asia/Tokyo')")]
+    [InlineData("timestamp(0).getHours('Tokyo Standard Time')")]
+    public void TextThatIsNotATimeZoneName_IsAnUnknownTimeZone(string expr)
+    {
+        var result = Eval(expr);
+
+        Assert.True(result.IsError);
+        Assert.Contains("unknown time zone", result.ToString());
+    }
+
+    [Fact]
+    public void TimeZone_IsChargedForItsLength()
+    {
+        var program = NewEnv().Compile("timestamp(0).getHours(s)");
+        var bindings = Activation.Of(new Dictionary<string, CelValue> { ["s"] = StringValue.Of(new string('z', 100_000)) });
+
+        Assert.True(program.Evaluate(bindings, budget: 1_000_000).IsError);
+        Assert.Throws<CelEvaluationException>(() => program.Evaluate(bindings, budget: 50_000));
+    }
+
+    [Fact]
+    public void TimeZonesThatDoNotResolve_RunOutOfBudget()
+    {
+        var program = NewEnv().Compile("names.all(n, timestamp(0).getHours(n) >= 0)");
+        var names = new CelValue[2000];
+        for (int i = 0; i < names.Length; i++)
+        {
+            names[i] = StringValue.Of("No/Zone" + i);
+        }
+        var bindings = Activation.Of(new Dictionary<string, CelValue> { ["names"] = new ListValue(names) });
+
+        Assert.Throws<CelEvaluationException>(() => program.Evaluate(bindings, budget: 1_000_000));
     }
 
     [Fact]

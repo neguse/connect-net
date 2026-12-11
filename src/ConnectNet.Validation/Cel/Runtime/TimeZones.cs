@@ -10,9 +10,27 @@ namespace ConnectNet.Validation.Cel.Runtime;
 /// <c>Japan</c>, …) that some tzdata installations no longer materialize as zone files: the
 /// links are read from <c>tzdata.zi</c> when present, with a built-in table as a last resort.
 /// </summary>
+/// <remarks>
+/// A name can come from the message being validated, so it is treated as untrusted text. Only
+/// text with the form of a zone name is looked up, and only the names that resolve are kept.
+/// </remarks>
 internal static class TimeZones
 {
-    private static readonly ConcurrentDictionary<string, TimeZoneInfo?> Cache = new(StringComparer.Ordinal);
+    /// <summary>
+    /// What an evaluation is charged for a name that has to be resolved. The platform searches
+    /// its time zone data for it, which is the work of many evaluation steps, and it searches
+    /// again every time for a name that does not exist.
+    /// </summary>
+    internal const int ResolveCost = 1000;
+
+    /// <summary>
+    /// More names than a time zone database holds. Where names are files, the form of a name
+    /// already limits what resolves to the files there are; this bounds the names kept on a
+    /// platform that resolves a name spelled in more than one way.
+    /// </summary>
+    private const int MaxResolved = 4096;
+
+    private static readonly ConcurrentDictionary<string, TimeZoneInfo> Resolved = new(StringComparer.Ordinal);
     private static readonly Lazy<Dictionary<string, string>> Links = new(LoadLinks);
 
     private static readonly Dictionary<string, string> BuiltInLinks = new(StringComparer.Ordinal)
@@ -71,16 +89,60 @@ internal static class TimeZones
         ["UCT"] = "UTC",
     };
 
-    public static TimeZoneInfo? Find(string name)
+    /// <summary>
+    /// The zone a name stands for, or null. The caller has charged the evaluation for reading
+    /// the name.
+    /// </summary>
+    public static TimeZoneInfo? Find(EvalContext ctx, string name)
     {
-        return Cache.GetOrAdd(name, static n =>
-        {
-            var zone = TryFind(n);
-            if (zone != null) return zone;
-            if (Links.Value.TryGetValue(n, out var target) || BuiltInLinks.TryGetValue(n, out target))
-                return target == "UTC" ? TimeZoneInfo.Utc : TryFind(target);
+        if (Resolved.TryGetValue(name, out var zone))
+            return zone;
+        if (!IsName(name))
             return null;
-        });
+
+        ctx.Consume(ResolveCost);
+        zone = Resolve(name);
+        // A name that does not resolve is not kept: a caller can make up any number of them.
+        if (zone != null && Resolved.Count < MaxResolved)
+            Resolved.TryAdd(name, zone);
+        return zone;
+    }
+
+    /// <summary>
+    /// Whether the text has the form of a name in the time zone database: parts made of ASCII
+    /// letters, digits, <c>_</c>, <c>-</c> and <c>+</c>, joined by single slashes. The platform
+    /// resolves a name as a file path and keeps every name it resolves, so text such as
+    /// <c>Asia//Tokyo</c> would be one more name for a zone each time it is spelled differently.
+    /// </summary>
+    internal static bool IsName(string name)
+    {
+        bool inPart = false;
+        foreach (var c in name)
+        {
+            if (c == '/')
+            {
+                if (!inPart) return false;
+                inPart = false;
+            }
+            else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+')
+            {
+                inPart = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        return inPart;
+    }
+
+    private static TimeZoneInfo? Resolve(string name)
+    {
+        var zone = TryFind(name);
+        if (zone != null) return zone;
+        if (Links.Value.TryGetValue(name, out var target) || BuiltInLinks.TryGetValue(name, out target))
+            return target == "UTC" ? TimeZoneInfo.Utc : TryFind(target);
+        return null;
     }
 
     private static TimeZoneInfo? TryFind(string id)
