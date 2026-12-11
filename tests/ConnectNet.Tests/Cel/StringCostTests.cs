@@ -98,7 +98,7 @@ public class StringCostTests
         var bindings = Bind(Text);
 
         Eval(expression, bindings, budget: 2 * TextLength + 100);
-        Assert.Throws<CelEvaluationException>(() => Eval(expression, bindings, budget: TextLength - 1));
+        Assert.Throws<CelLimitException>(() => Eval(expression, bindings, budget: TextLength - 1));
     }
 
     [Theory]
@@ -128,7 +128,7 @@ public class StringCostTests
         program.Evaluate(Bind("a", many: 1));
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Throws<CelEvaluationException>(() => program.Evaluate(bindings, budget: 20 * TextLength));
+        Assert.Throws<CelLimitException>(() => program.Evaluate(bindings, budget: 20 * TextLength));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.InRange(allocated, 0, 100 * TextLength);
@@ -142,7 +142,7 @@ public class StringCostTests
         var program = NewEnv().Compile(expression);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Throws<CelEvaluationException>(() => program.Evaluate(Bind("")));
+        Assert.Throws<CelLimitException>(() => program.Evaluate(Bind("")));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.InRange(allocated, 0, 1_000_000);
@@ -157,7 +157,7 @@ public class StringCostTests
         foreach (var call in new[] { "text.lowerAscii() == x", "!text.contains('b')", "text.size() > 0", "text.charAt(0) == 'a'", "text.isUriRef()" })
         {
             Assert.Equal(BoolValue.True, Eval("many.all(x, " + call + ")", Bind(Text, many: 3)));
-            Assert.Throws<CelEvaluationException>(() => Eval("many.all(x, " + call + ")", bindings));
+            Assert.Throws<CelLimitException>(() => Eval("many.all(x, " + call + ")", bindings));
         }
     }
 

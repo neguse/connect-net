@@ -311,11 +311,11 @@ public class EvaluatorTests
     {
         var program = NewEnv().Compile("ints.map(i, ints.map(j, ints.map(k, i + j + k)))");
         Assert.False(program.Evaluate(Bindings).IsError);
-        Assert.Throws<CelEvaluationException>(() => program.Evaluate(Bindings, budget: 20));
+        Assert.Throws<CelLimitException>(() => program.Evaluate(Bindings, budget: 20));
 
         // Errors inside logical operators do not hide an exhausted budget.
         var absorbing = NewEnv().Compile("false || ints.map(i, ints.map(j, ints.map(k, i + j + k))).size() > 0");
-        Assert.Throws<CelEvaluationException>(() => absorbing.Evaluate(Bindings, budget: 20));
+        Assert.Throws<CelLimitException>(() => absorbing.Evaluate(Bindings, budget: 20));
     }
 
     [Theory]
@@ -347,7 +347,7 @@ public class EvaluatorTests
         var bindings = Activation.Of(new Dictionary<string, CelValue> { ["s"] = StringValue.Of(new string('z', 100_000)) });
 
         Assert.True(program.Evaluate(bindings, budget: 1_000_000).IsError);
-        Assert.Throws<CelEvaluationException>(() => program.Evaluate(bindings, budget: 50_000));
+        Assert.Throws<CelLimitException>(() => program.Evaluate(bindings, budget: 50_000));
     }
 
     [Fact]
@@ -361,7 +361,7 @@ public class EvaluatorTests
         }
         var bindings = Activation.Of(new Dictionary<string, CelValue> { ["names"] = new ListValue(names) });
 
-        Assert.Throws<CelEvaluationException>(() => program.Evaluate(bindings, budget: 1_000_000));
+        Assert.Throws<CelLimitException>(() => program.Evaluate(bindings, budget: 1_000_000));
     }
 
     [Fact]

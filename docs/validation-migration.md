@@ -28,12 +28,14 @@ skip.
 | A CEL expression that does not parse or type-check | `NotSupportedException` | `ValidationCompilationException` |
 | A CEL expression returning something other than bool or string | n/a | `ValidationCompilationException` |
 | A rule that fails at runtime (a type error through `dyn`, invalid UTF-8 against a `bytes.pattern`) | violation | `ValidationEvaluationException` |
-| Evaluation budget exhausted or `CancellationToken` cancelled | n/a | `ValidationEvaluationException` |
+| `CancellationToken` cancelled | n/a | `ValidationEvaluationException` |
+| Evaluation budget exhausted, or another limit of validation reached | n/a | `ValidationLimitExceededException`, a `ValidationEvaluationException` |
 
 A compilation failure is raised the first time a message of that type is validated, even when
 the field carrying the broken rule is unset: the schema is checked, not the message. The
-interceptor does not catch these exceptions; a broken schema must never become an
-`InvalidArgument` answer to a caller.
+interceptor does not answer a broken schema or a failed rule as the caller's error; a broken
+schema must never become an `InvalidArgument` answer to a caller. A limit is reached because
+of what the caller sent, and the interceptor answers it with `ResourceExhausted`.
 
 ## Field paths use proto field names
 
@@ -88,6 +90,6 @@ The existing limits remain: 32 nested messages, 100 materialized violations
 cap per regular expression match. New is one evaluation budget per validation call
 (`ProtoValidator.DefaultEvaluationBudget`), covering CEL operations, comprehension
 iterations, the strings and bytes a function reads, produced collection, string and byte
-sizes, and the fields, items and map entries traversed. Exhausting it throws `ValidationEvaluationException`; a message is never
+sizes, and the fields, items and map entries traversed. Exhausting it throws `ValidationLimitExceededException`; a message is never
 partially validated. `ProtoValidator.Validate(message, cancellationToken)` cancels through
 the same path.

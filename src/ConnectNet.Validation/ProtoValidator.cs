@@ -36,7 +36,7 @@ public class ProtoValidator
     /// operations and comprehension iterations, the strings and bytes a function reads,
     /// produced collection, string and byte sizes, and the fields, items and map entries
     /// traversed. Exhausting it throws
-    /// <see cref="ValidationEvaluationException"/>; a message is never partially validated.
+    /// <see cref="ValidationLimitExceededException"/>; a message is never partially validated.
     /// </summary>
     public const long DefaultEvaluationBudget = 10_000_000;
 
@@ -89,7 +89,8 @@ public class ProtoValidator
     /// Validates a message against its rules.
     /// </summary>
     /// <exception cref="ValidationCompilationException">The message's schema has rules that cannot be compiled.</exception>
-    /// <exception cref="ValidationEvaluationException">A rule failed at runtime, the evaluation budget was exhausted, or validation was cancelled.</exception>
+    /// <exception cref="ValidationLimitExceededException">The message asks for more work than validation is allowed: the evaluation budget, the nesting that is followed, the time of one match.</exception>
+    /// <exception cref="ValidationEvaluationException">A rule failed at runtime, or validation was cancelled.</exception>
     public ValidationResult Validate(IMessage message) => Validate(message, CancellationToken.None);
 
     /// <inheritdoc cref="Validate(IMessage)"/>
@@ -105,9 +106,14 @@ public class ProtoValidator
         {
             plan.EvaluateMessage(message, context);
         }
+        catch (CelLimitException e)
+        {
+            // A limit reached while traversing, outside any rule.
+            throw new ValidationLimitExceededException(e.Message, e);
+        }
         catch (CelEvaluationException e)
         {
-            // Budget exhaustion or cancellation raised while traversing, outside any rule.
+            // Cancellation raised while traversing, outside any rule.
             throw new ValidationEvaluationException(e.Message, e);
         }
 

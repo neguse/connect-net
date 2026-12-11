@@ -106,7 +106,9 @@ collection/string/byte values. A function's work is linear in what it is
 charged, so repeating a call cannot outrun the budget. Nested rules
 and repeated elements cannot reset it. Evaluation has a finite default budget and
 supports cancellation. Budget exhaustion is an evaluation failure and never a
-successful or partially successful validation. Parsing and checking also bound
+successful or partially successful validation. It is told apart from a rule that
+fails: reaching a limit follows from what the message holds, so the interceptor
+answers it with `ResourceExhausted`, where a failed rule stays an internal error. Parsing and checking also bound
 source size, AST size and nesting before the CLR stack can overflow. Recursive
 object graphs must terminate through a checked limit.
 

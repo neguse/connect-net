@@ -335,7 +335,7 @@ public class RuleEvaluationTests
         Assert.True(_validator.Validate(msg).IsValid);
 
         var small = new ProtoValidator(ignoreUnsupportedRules: false, maxViolations: 100, evaluationBudget: 10_000);
-        var ex = Assert.Throws<ValidationEvaluationException>(() => small.Validate(msg));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => small.Validate(msg));
         Assert.Contains("budget", ex.Message);
     }
 

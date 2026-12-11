@@ -591,10 +591,13 @@ extension, protovalidate's functions (`isEmail`, `isIp`, `unique`, ...), and `th
 
 A schema whose rules cannot be compiled (a rule of the wrong type for its field, an
 expression that does not type-check, a rule naming a missing field) throws
-`ValidationCompilationException` from `Validate`; a rule that fails at runtime, an
-exhausted evaluation budget or a cancelled validation throws
-`ValidationEvaluationException`. Neither is reported as a violation: a broken schema is
-never a caller error. `ProtoValidator(ignoreUnsupportedRules: true)` is retained for
+`ValidationCompilationException` from `Validate`; a rule that fails at runtime or a
+cancelled validation throws `ValidationEvaluationException`. Neither is reported as a
+violation: a broken schema is never a caller error. A message that asks for more work than
+validation is allowed (the evaluation budget, the nesting that is followed, the time of one
+regular expression match) throws `ValidationLimitExceededException`, which is a
+`ValidationEvaluationException`; the interceptor answers it with `resource_exhausted`, as
+the server answers a message over its size limit. `ProtoValidator(ignoreUnsupportedRules: true)` is retained for
 compatibility; there are no unsupported rules left to skip.
 
 Upgrading from the handwritten evaluators? The observable changes are listed in

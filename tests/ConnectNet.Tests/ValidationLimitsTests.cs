@@ -24,7 +24,7 @@ public class ValidationLimitsTests
         var msg = new LimitsTestMessage();
         msg.Values.AddRange(Enumerable.Range(1, 4000)); // 16 million produced elements
 
-        var ex = Assert.Throws<ValidationEvaluationException>(() => new ProtoValidator().Validate(msg));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => new ProtoValidator().Validate(msg));
         Assert.Contains("budget", ex.Message);
 
         msg.Values.Clear();
@@ -41,7 +41,7 @@ public class ValidationLimitsTests
             msg.Children.Add(new LimitsTestMessage { N = i });
 
         Assert.True(new ProtoValidator().Validate(msg).IsValid);
-        var ex = Assert.Throws<ValidationEvaluationException>(() => WithBudget(1000).Validate(msg));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => WithBudget(1000).Validate(msg));
         Assert.Contains("budget", ex.Message);
     }
 
@@ -63,7 +63,7 @@ public class ValidationLimitsTests
         }
 
         Assert.True(new ProtoValidator().Validate(WithNames(20)).IsValid);
-        var ex = Assert.Throws<ValidationEvaluationException>(() => new ProtoValidator().Validate(WithNames(2_000)));
+        var ex = Assert.Throws<ValidationLimitExceededException>(() => new ProtoValidator().Validate(WithNames(2_000)));
         Assert.Contains("budget", ex.Message);
     }
 
@@ -132,6 +132,6 @@ public class ValidationLimitsTests
         msg.Children.Add(new LimitsTestMessage { N = -1 }); // would be a violation
         msg.Values.AddRange(Enumerable.Range(1, 4000));     // but the budget runs out first
 
-        Assert.Throws<ValidationEvaluationException>(() => new ProtoValidator().Validate(msg));
+        Assert.Throws<ValidationLimitExceededException>(() => new ProtoValidator().Validate(msg));
     }
 }

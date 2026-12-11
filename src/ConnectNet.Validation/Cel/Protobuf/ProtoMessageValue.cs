@@ -97,7 +97,7 @@ internal static class ProtoEquality
         if (ReferenceEquals(x, y)) return true;
         if (x.Descriptor != y.Descriptor) return false;
         if (depth > ProtoValues.MaxNestingDepth)
-            throw new CelEvaluationException("message nesting exceeds limit (" + ProtoValues.MaxNestingDepth + ")");
+            throw new CelLimitException("message nesting exceeds limit (" + ProtoValues.MaxNestingDepth + ")");
 
         if (x is Google.Protobuf.WellKnownTypes.Any ax && y is Google.Protobuf.WellKnownTypes.Any ay)
         {

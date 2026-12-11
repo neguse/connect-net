@@ -78,7 +78,7 @@ internal static class ProtoValues
                 return FromMessage(provider, unpacked);
             any = inner;
         }
-        return new ErrorValue("google.protobuf.Any nesting exceeds limit (" + MaxNestingDepth + ")");
+        throw new CelLimitException("google.protobuf.Any nesting exceeds limit (" + MaxNestingDepth + ")");
     }
 
     public static IMessage? TryUnpack(ProtoTypeProvider provider, Wkt.Any any)

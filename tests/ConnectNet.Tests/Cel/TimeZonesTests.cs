@@ -80,6 +80,6 @@ public class TimeZonesTests
             Assert.Null(TimeZones.Find(ctx, "No/Zone" + i));
         }
 
-        Assert.Throws<CelEvaluationException>(() => TimeZones.Find(ctx, "No/Zone3"));
+        Assert.Throws<CelLimitException>(() => TimeZones.Find(ctx, "No/Zone3"));
     }
 }

@@ -453,7 +453,7 @@ internal static class StandardFunctions
         }
         catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
-            throw new CelEvaluationException("regular expression match timed out");
+            throw new CelLimitException("regular expression match timed out");
         }
     }
 

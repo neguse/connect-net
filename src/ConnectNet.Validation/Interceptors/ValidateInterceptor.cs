@@ -34,6 +34,12 @@ public class ValidateInterceptor : IServerInterceptor
             // Reported as the call being cancelled, which the server tells apart from a failed rule.
             throw new OperationCanceledException(cancellationToken);
         }
+        catch (ValidationLimitExceededException e)
+        {
+            // What the caller sent is too much to validate, like a message over the size limit.
+            // A rule that fails for another reason is the schema's, and stays an internal error.
+            throw new ConnectException(ConnectCode.ResourceExhausted, "validation limit exceeded: " + e.Message);
+        }
         if (!result.IsValid)
         {
             throw new ConnectException(
