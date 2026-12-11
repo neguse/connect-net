@@ -100,7 +100,7 @@ internal static class ConnectClientStreamHandler
                 var receiveLimit = serverOptions?.EffectiveReceiveLimit ?? Envelope.DefaultMaxMessageBytes;
                 var idleTimeoutMs = serverOptions?.StreamIdleTimeoutMs ?? 0;
                 var requestStream = ReadRequestMessages(request.BodyReader, method.RequestParser, codec, requestCompression, compressorRegistry, msgLimit, receiveLimit, idleTimeoutMs, ct);
-                var result = await handler(service, requestStream, context);
+                var result = await StreamingInterceptors.ClientStream(serverOptions, method.Procedure, handler, service, requestStream, context);
 
                 // Write response headers from context before body
                 if (!response.HasStarted)

@@ -116,7 +116,7 @@ internal static class ConnectBidiStreamHandler
                 var receiveLimit = serverOptions?.EffectiveReceiveLimit ?? Envelope.DefaultMaxMessageBytes;
                 var idleTimeoutMs = serverOptions?.StreamIdleTimeoutMs ?? 0;
                 var requestStream = ReadRequestMessages(request.BodyReader, method.RequestParser, codec, requestCompression, compressorRegistry, msgLimit, receiveLimit, idleTimeoutMs, ct);
-                var responseStream = handler(service, requestStream, context);
+                var responseStream = StreamingInterceptors.Bidi(serverOptions, method.Procedure, handler, service, requestStream, context);
 
                 bool headersFlushed = false;
                 await foreach (var msg in responseStream.WithCancellation(ct))

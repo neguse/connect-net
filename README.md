@@ -11,7 +11,7 @@ Build type-safe RPC clients and servers that work over HTTP/1.1 and HTTP/2.
 - **WebSocket streaming** — Client and bidi streaming for clients without HTTP/2
 - **Multiple codecs** — Protobuf and JSON
 - **gzip/deflate compression** — Request and opt-in response compression with negotiation
-- **Interceptors** — Client-side and server-side middleware for unary RPCs
+- **Interceptors** — Client-side middleware for unary RPCs, server-side middleware for unary and streaming RPCs
 - **GET requests** — Cache-friendly idempotent RPCs via query parameters
 - **Health checks** — gRPC-compatible health endpoint (`grpc.health.v1.Health/Check`)
 - **Service discovery** — Server reflection via `/connect/v1/services` and gRPC reflection
@@ -371,6 +371,37 @@ builder.Services.AddConnectServices(options =>
 });
 ```
 
+An `IServerInterceptor` is called for unary RPCs only. An interceptor that every RPC has to pass, such as one that checks who is calling, implements `IStreamingServerInterceptor`, which adds the streaming RPCs: server streaming, client streaming and bidirectional streaming, over HTTP and over a WebSocket.
+
+```csharp
+public class AuthInterceptor : IStreamingServerInterceptor
+{
+    public Task<IMessage> InterceptUnaryAsync(
+        UnaryServerContext context,
+        Func<UnaryServerContext, Task<IMessage>> next)
+    {
+        Check(context.Context);
+        return next(context);
+    }
+
+    public IAsyncEnumerable<IMessage> InterceptStreaming(
+        StreamingServerContext context,
+        Func<StreamingServerContext, IAsyncEnumerable<IMessage>> next)
+    {
+        Check(context.Context);
+        return next(context);
+    }
+
+    private static void Check(ConnectContext context)
+    {
+        if (!context.RequestHeaders.ContainsKey("authorization"))
+            throw new ConnectException(ConnectCode.Unauthenticated, "missing credentials");
+    }
+}
+```
+
+`next` returns the response messages, and `context.Requests` holds the request messages as they arrive: one for a server streaming RPC. An interceptor that replaces `context.Requests` decides what the service reads.
+
 ### Timeout
 
 Set a per-call timeout using `CallOptions`. The client enforces the deadline locally
@@ -548,6 +579,8 @@ builder.Services.AddConnectServices(options =>
 ```
 
 Invalid requests automatically return `ConnectCode.InvalidArgument` with violation details.
+A streaming RPC is validated message by message as the service reads its requests: a
+message that is not valid ends the call with that error, and the service reads none after it.
 Validation runs under the call's cancellation token: it stops when the deadline of the
 call passes or the client disconnects.
 

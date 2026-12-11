@@ -194,7 +194,7 @@ internal static class ConnectServerStreamHandler
             try
             {
                 bool headersFlushed = false;
-                await foreach (var msg in handler(service, requestMessage, context).WithCancellation(ct))
+                await foreach (var msg in StreamingInterceptors.ServerStream(serverOptions, method.Procedure, handler, service, requestMessage, context).WithCancellation(ct))
                 {
                     // Write response headers from context before the first envelope
                     if (!headersFlushed)
