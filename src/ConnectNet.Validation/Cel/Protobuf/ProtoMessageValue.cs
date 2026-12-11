@@ -6,9 +6,19 @@ using Google.Protobuf.Reflection;
 
 namespace ConnectNet.Validation.Cel.Protobuf;
 
-/// <summary>A protobuf message as a CEL value.</summary>
+/// <summary>
+/// A protobuf message as a CEL value. A field is converted the first time it is selected and
+/// the result is kept: converting a repeated, map, bytes or <c>Any</c> field takes time
+/// proportional to its size, and a rule may select one field as often as the message has
+/// items, as <c>this.counts.all(k, this.counts[k] > 0)</c> does.
+/// </summary>
 internal sealed class ProtoMessageValue : MessageValue
 {
+    // The fields selected so far, newest first: a rule names few of them. The value that
+    // stands for a rule message is read by every validation at once, and a lost update there
+    // only converts a field again.
+    private volatile Selected? _selected;
+
     public ProtoMessageValue(ProtoTypeProvider provider, IMessage message)
     {
         Provider = provider;
@@ -28,7 +38,14 @@ internal sealed class ProtoMessageValue : MessageValue
         var field = Provider.FindField(Descriptor, name);
         if (field == null)
             return new ErrorValue("no such field '" + name + "'");
-        return ProtoValues.FieldToCel(Provider, Message, field);
+        for (var selected = _selected; selected != null; selected = selected.Next)
+        {
+            if (ReferenceEquals(selected.Field, field))
+                return selected.Value;
+        }
+        var value = ProtoValues.FieldToCel(Provider, Message, field);
+        _selected = new Selected(field, value, _selected);
+        return value;
     }
 
     public override CelValue HasField(string name)
@@ -43,6 +60,22 @@ internal sealed class ProtoMessageValue : MessageValue
         other is ProtoMessageValue m && ProtoEquality.Equal(Provider, Message, m.Message);
 
     public override string ToString() => TypeName + "{" + Message + "}";
+
+    private sealed class Selected
+    {
+        public Selected(FieldDescriptor field, CelValue value, Selected? next)
+        {
+            Field = field;
+            Value = value;
+            Next = next;
+        }
+
+        public FieldDescriptor Field { get; }
+
+        public CelValue Value { get; }
+
+        public Selected? Next { get; }
+    }
 }
 
 /// <summary>
