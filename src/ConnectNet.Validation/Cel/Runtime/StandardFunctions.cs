@@ -30,18 +30,18 @@ internal static class StandardFunctions
     public static FunctionRegistry AddTo(FunctionRegistry registry)
     {
         registry.Add(Fn(Operators.LogicalNot, LogicalNot));
-        registry.Add(Fn(Operators.EqualsOp, (ctx, a) => (CelValue?)Arity(a, 2) ?? BoolValue.Of(a[0].EqualsValue(a[1]))));
-        registry.Add(Fn(Operators.NotEquals, (ctx, a) => (CelValue?)Arity(a, 2) ?? BoolValue.Of(!a[0].EqualsValue(a[1]))));
+        registry.Add(Fn(Operators.EqualsOp, (ctx, a) => (CelValue?)Arity(a, 2) ?? BoolValue.Of(a[0].EqualsValue(a[1], ctx.Budget))));
+        registry.Add(Fn(Operators.NotEquals, (ctx, a) => (CelValue?)Arity(a, 2) ?? BoolValue.Of(!a[0].EqualsValue(a[1], ctx.Budget))));
         registry.Add(Fn(Operators.Add, Add));
         registry.Add(Fn(Operators.Subtract, Subtract));
         registry.Add(Fn(Operators.Multiply, Multiply));
         registry.Add(Fn(Operators.Divide, Divide));
         registry.Add(Fn(Operators.Modulo, Modulo));
         registry.Add(Fn(Operators.Negate, Negate));
-        registry.Add(Fn(Operators.Less, (ctx, a) => Compare(Operators.Less, a, c => c < 0)));
-        registry.Add(Fn(Operators.LessEquals, (ctx, a) => Compare(Operators.LessEquals, a, c => c <= 0)));
-        registry.Add(Fn(Operators.Greater, (ctx, a) => Compare(Operators.Greater, a, c => c > 0)));
-        registry.Add(Fn(Operators.GreaterEquals, (ctx, a) => Compare(Operators.GreaterEquals, a, c => c >= 0)));
+        registry.Add(Fn(Operators.Less, (ctx, a) => Compare(ctx, Operators.Less, a, c => c < 0)));
+        registry.Add(Fn(Operators.LessEquals, (ctx, a) => Compare(ctx, Operators.LessEquals, a, c => c <= 0)));
+        registry.Add(Fn(Operators.Greater, (ctx, a) => Compare(ctx, Operators.Greater, a, c => c > 0)));
+        registry.Add(Fn(Operators.GreaterEquals, (ctx, a) => Compare(ctx, Operators.GreaterEquals, a, c => c >= 0)));
         registry.Add(Fn(Operators.Index, Index));
         registry.Add(Fn(Operators.In, In));
         registry.Add(Fn(FunctionNames.Size, Size));
@@ -313,9 +313,19 @@ internal static class StandardFunctions
         return 0;
     }
 
-    private static CelValue Compare(string op, CelValue[] a, Func<int, bool> test)
+    private static CelValue Compare(EvalContext ctx, string op, CelValue[] a, Func<int, bool> test)
     {
         if (a.Length != 2) return ErrorValue.NoSuchOverload(op, a);
+        // Ordering two texts reads what they share.
+        switch (a[0])
+        {
+            case StringValue x when a[1] is StringValue y:
+                ctx.Consume(x.Value.AsSpan().CommonPrefixLength(y.Value));
+                break;
+            case BytesValue x when a[1] is BytesValue y:
+                ctx.Consume(x.Value.AsSpan().CommonPrefixLength(y.Value));
+                break;
+        }
         var cmp = CompareValues(a[0], a[1], out var error);
         if (error != null) return error;
         if (cmp == null) return ErrorValue.NoSuchOverload(op, a);
@@ -354,9 +364,13 @@ internal static class StandardFunctions
                 return list[(int)index];
             }
             case MapValue map:
-                if (map.TryGet(a[1], out var value))
+                if (map.TryGet(a[1], ctx.Budget, out var value))
                     return value;
-                return new ErrorValue("no such key: " + a[1]);
+                // Only a value that was looked up is shown. Any other is named by its type:
+                // its text is all of it, and none of it has been charged.
+                return MapKey.TryFromValue(a[1], out _)
+                    ? new ErrorValue("no such key: " + a[1])
+                    : new ErrorValue("no such key of type '" + a[1].TypeName + "'");
             case MessageValue message when a[1] is StringValue field:
                 return message.GetField(field.Value);
             default:
@@ -371,9 +385,9 @@ internal static class StandardFunctions
         {
             case ListValue list:
                 ctx.Consume(list.Count);
-                return BoolValue.Of(list.Contains(a[0]));
+                return BoolValue.Of(list.Contains(a[0], ctx.Budget));
             case MapValue map:
-                return BoolValue.Of(map.ContainsKey(a[0]));
+                return BoolValue.Of(map.ContainsKey(a[0], ctx.Budget));
             default:
                 return ErrorValue.NoSuchOverload(Operators.In, a);
         }

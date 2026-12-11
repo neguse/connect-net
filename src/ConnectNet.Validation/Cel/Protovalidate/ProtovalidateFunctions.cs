@@ -201,7 +201,7 @@ internal static class ProtovalidateFunctions
             case MessageValue message:
                 return message.GetField(name.Value);
             case MapValue map:
-                return map.TryGet(name, out var value) ? value : new ErrorValue("no such key: " + name.Value);
+                return map.TryGet(name, ctx.Budget, out var value) ? value : new ErrorValue("no such key: " + name.Value);
             default:
                 return ErrorValue.NoSuchOverload("getField", a);
         }

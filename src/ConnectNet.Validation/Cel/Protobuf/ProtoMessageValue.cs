@@ -56,8 +56,8 @@ internal sealed class ProtoMessageValue : MessageValue
         return BoolValue.Of(ProtoValues.IsSet(Message, field));
     }
 
-    public override bool EqualsValue(CelValue other) =>
-        other is ProtoMessageValue m && ProtoEquality.Equal(Provider, Message, m.Message);
+    public override bool EqualsValue(CelValue other, EvalBudget budget) =>
+        other is ProtoMessageValue m && ProtoEquality.Equal(Provider, Message, m.Message, budget);
 
     public override string ToString() => TypeName + "{" + Message + "}";
 
@@ -82,14 +82,17 @@ internal sealed class ProtoMessageValue : MessageValue
 /// Protobuf message equality as CEL defines it: same type, same set fields, IEEE doubles
 /// (NaN never equal), unpacked <c>Any</c> comparison, repeated in order and maps unordered.
 /// Messages nested deeper than <see cref="ProtoValues.MaxNestingDepth"/> are not compared:
-/// reaching them fails the evaluation.
+/// reaching them fails the evaluation. What the comparison reads is charged to the budget: each
+/// field and each item of a repeated or map field it gets to, the text or bytes two values of
+/// one length share, a string key it looks up, and the bytes of an <c>Any</c> it has to unpack.
 /// </summary>
 internal static class ProtoEquality
 {
-    public static bool Equal(ProtoTypeProvider provider, IMessage x, IMessage y) => Equal(provider, x, y, depth: 0);
+    public static bool Equal(ProtoTypeProvider provider, IMessage x, IMessage y, EvalBudget budget) =>
+        Equal(provider, x, y, depth: 0, budget);
 
     /// <param name="depth">How many messages <paramref name="x"/> and <paramref name="y"/> are nested in, an unpacked <c>Any</c> counting as one.</param>
-    private static bool Equal(ProtoTypeProvider provider, IMessage x, IMessage y, int depth)
+    private static bool Equal(ProtoTypeProvider provider, IMessage x, IMessage y, int depth, EvalBudget budget)
     {
         if (ReferenceEquals(x, y)) return true;
         if (x.Descriptor != y.Descriptor) return false;
@@ -98,20 +101,22 @@ internal static class ProtoEquality
 
         if (x is Google.Protobuf.WellKnownTypes.Any ax && y is Google.Protobuf.WellKnownTypes.Any ay)
         {
-            if (ax.TypeUrl != ay.TypeUrl) return false;
-            if (ax.Value.Equals(ay.Value)) return true;
+            if (!ScalarEqual(ax.TypeUrl, ay.TypeUrl, budget)) return false;
+            if (ScalarEqual(ax.Value, ay.Value, budget)) return true;
+            budget.Consume((long)ax.Value.Length + ay.Value.Length);
             var ux = ProtoValues.TryUnpack(provider, ax);
             var uy = ProtoValues.TryUnpack(provider, ay);
-            return ux != null && uy != null && Equal(provider, ux, uy, depth + 1);
+            return ux != null && uy != null && Equal(provider, ux, uy, depth + 1, budget);
         }
 
         foreach (var field in AllFields(provider, x.Descriptor))
         {
+            budget.Consume(1);
             bool setX = ProtoValues.IsSet(x, field);
             bool setY = ProtoValues.IsSet(y, field);
             if (setX != setY) return false;
             if (!setX) continue;
-            if (!FieldEqual(provider, field, field.Accessor.GetValue(x), field.Accessor.GetValue(y), depth))
+            if (!FieldEqual(provider, field, field.Accessor.GetValue(x), field.Accessor.GetValue(y), depth, budget))
                 return false;
         }
         return true;
@@ -125,7 +130,7 @@ internal static class ProtoEquality
             yield return ext;
     }
 
-    private static bool FieldEqual(ProtoTypeProvider provider, FieldDescriptor field, object? x, object? y, int depth)
+    private static bool FieldEqual(ProtoTypeProvider provider, FieldDescriptor field, object? x, object? y, int depth, EvalBudget budget)
     {
         if (field.IsMap)
         {
@@ -135,8 +140,10 @@ internal static class ProtoEquality
             var valueField = field.MessageType.FindFieldByNumber(2);
             foreach (DictionaryEntry entry in mx)
             {
+                // Looking a string key up reads it.
+                budget.Consume(entry.Key is string key ? 1 + (long)key.Length : 1);
                 if (!my.Contains(entry.Key)) return false;
-                if (!ValueEqual(provider, valueField, entry.Value, my[entry.Key], depth)) return false;
+                if (!ValueEqual(provider, valueField, entry.Value, my[entry.Key], depth, budget)) return false;
             }
             return true;
         }
@@ -147,14 +154,15 @@ internal static class ProtoEquality
             if (lx.Count != ly.Count) return false;
             for (int i = 0; i < lx.Count; i++)
             {
-                if (!ValueEqual(provider, field, lx[i], ly[i], depth)) return false;
+                budget.Consume(1);
+                if (!ValueEqual(provider, field, lx[i], ly[i], depth, budget)) return false;
             }
             return true;
         }
-        return ValueEqual(provider, field, x, y, depth);
+        return ValueEqual(provider, field, x, y, depth, budget);
     }
 
-    private static bool ValueEqual(ProtoTypeProvider provider, FieldDescriptor field, object? x, object? y, int depth)
+    private static bool ValueEqual(ProtoTypeProvider provider, FieldDescriptor field, object? x, object? y, int depth, EvalBudget budget)
     {
         if (x == null || y == null) return x == null && y == null;
         switch (field.FieldType)
@@ -162,15 +170,27 @@ internal static class ProtoEquality
             case FieldType.Message:
             case FieldType.Group:
                 if (x is IMessage mx && y is IMessage my)
-                    return Equal(provider, mx, my, depth + 1);
+                    return Equal(provider, mx, my, depth + 1, budget);
                 // Wrapper-typed fields are represented by nullable primitives.
-                return x.Equals(y);
+                return ScalarEqual(x, y, budget);
             case FieldType.Double:
                 return (double)x == (double)y;
             case FieldType.Float:
                 return (float)x == (float)y;
-            case FieldType.Bytes:
-                return ((ByteString)x).Equals((ByteString)y);
+            default:
+                return ScalarEqual(x, y, budget);
+        }
+    }
+
+    /// <summary>Equality of two scalars as an accessor returns them.</summary>
+    private static bool ScalarEqual(object x, object y, EvalBudget budget)
+    {
+        switch (x)
+        {
+            case string sx when y is string sy:
+                return Charged.Equal<char>(sx, sy, budget);
+            case ByteString bx when y is ByteString by:
+                return Charged.Equal(bx.Span, by.Span, budget);
             default:
                 return x.Equals(y);
         }
