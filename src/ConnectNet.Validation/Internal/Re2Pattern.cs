@@ -48,9 +48,10 @@ internal static class Re2Pattern
 
     // RE2 matches code points; .NET matches UTF-16 code units. A single-character construct
     // that can match a supplementary character (`.`, a negated class) is therefore emitted as
-    // an atomic alternation that consumes a surrogate pair whole, so `^.{3}$` counts emoji
-    // the way RE2 does and a quantifier can never split a pair.
+    // an alternation of a whole surrogate pair and one character that is not a surrogate, so
+    // `^.{3}$` counts emoji the way RE2 does and a quantifier can never split a pair.
     private const string SurrogatePair = @"[\uD800-\uDBFF][\uDC00-\uDFFF]";
+    private const string Surrogates = @"\uD800-\uDFFF";
 
     private static readonly Dictionary<string, string> PosixClasses = new()
     {
@@ -107,14 +108,29 @@ internal static class Re2Pattern
     {
         try
         {
-            return new CacheEntry
-            {
-                Regex = new Regex(Translate(pattern), RegexOptions.CultureInvariant, MatchTimeout),
-            };
+            return new CacheEntry { Regex = NewRegex(Translate(pattern)) };
         }
         catch (ArgumentException ex) // RegexParseException included
         {
             return new CacheEntry { Error = ex.Message };
+        }
+    }
+
+    /// <summary>
+    /// A regex on the engine that matches in time linear in the input, as RE2 does, whenever
+    /// that engine can run the pattern. It cannot run the lookarounds an ASCII word boundary is
+    /// translated to, nor a pattern whose automaton would be too large; those run on the
+    /// backtracking engine, where <see cref="MatchTimeout"/> is the only bound.
+    /// </summary>
+    private static Regex NewRegex(string translated)
+    {
+        try
+        {
+            return new Regex(translated, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, MatchTimeout);
+        }
+        catch (NotSupportedException)
+        {
+            return new Regex(translated, RegexOptions.CultureInvariant, MatchTimeout);
         }
     }
 
@@ -163,8 +179,8 @@ internal static class Re2Pattern
                         break;
                     case '.':
                         // RE2's `.` is any code point but `\n`, or any code point under `s`.
-                        _sb.Append("(?>").Append(SurrogatePair).Append('|')
-                            .Append(_dotAll ? @"[\s\S]" : @"[^\n]").Append(')');
+                        _sb.Append("(?:").Append(SurrogatePair).Append("|[^")
+                            .Append(_dotAll ? "" : @"\n").Append(Surrogates).Append("])");
                         _i++;
                         break;
                     case '^':
@@ -385,7 +401,7 @@ internal static class Re2Pattern
         {
             // The complement of an ASCII set includes every supplementary character; see
             // SurrogatePair.
-            _sb.Append("(?>").Append(SurrogatePair).Append("|[^").Append(members).Append("])");
+            _sb.Append("(?:").Append(SurrogatePair).Append("|[^").Append(Surrogates).Append(members).Append("])");
             _i += 2;
         }
 
@@ -516,7 +532,7 @@ internal static class Re2Pattern
             {
                 // A negated class matches any code point outside the set, supplementary
                 // characters included; see SurrogatePair.
-                _sb.Append("(?>").Append(SurrogatePair).Append("|[^");
+                _sb.Append("(?:").Append(SurrogatePair).Append("|[^").Append(Surrogates);
                 _i++;
             }
             else
