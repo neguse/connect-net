@@ -63,7 +63,7 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
         {
             return await CloseAndReceiveCoreAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) when (ClientCallScope.ShouldNormalize(ex))
+        catch (Exception ex) when (_scope.ShouldNormalize(ex))
         {
             throw _scope.Normalize(ex);
         }
@@ -105,6 +105,7 @@ internal sealed class HttpClientStreamCall<TReq, TRes> : ClientStreamCall<TReq, 
         }
 
         using var httpResponse = await _httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, _ct).ConfigureAwait(false);
+        using var ended = ClientCallScope.EndOnCancel(httpResponse, _ct);
 
         // Extract response headers early so they are available even on error
         if (_options != null)
