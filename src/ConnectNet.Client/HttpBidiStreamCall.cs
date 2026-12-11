@@ -26,7 +26,9 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
     private readonly ConnectChannelOptions _channelOptions;
     private readonly object _startLock = new object();
 
-    private StreamingContent? _streamingContent;
+    // The request body exists before the request does, so that the send side can be closed
+    // at any time: a body completed before the request starts ends as soon as it is sent.
+    private readonly StreamingContent _streamingContent = new StreamingContent();
     private Stream? _requestStream;
     private Task? _startTask;
     private Task<HttpResponseMessage>? _responseTask;
@@ -99,7 +101,6 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
 
     private async Task StartRequestAsync()
     {
-        _streamingContent = new StreamingContent();
         _streamingContent.Headers.ContentType = new MediaTypeHeaderValue($"application/connect+{_codec.Name}");
 
         _httpRequest = new HttpRequestMessage(HttpMethod.Post, _uri)
@@ -164,7 +165,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
 
     public override void CloseSend()
     {
-        _streamingContent?.Complete();
+        _streamingContent.Complete();
     }
 
     public override async IAsyncEnumerable<TRes> ReadResponsesAsync(
@@ -339,7 +340,7 @@ internal sealed class HttpBidiStreamCall<TReq, TRes> : BidiStreamCall<TReq, TRes
         if (_disposed) return;
         _disposed = true;
 
-        _streamingContent?.Complete(); // ensure we don't leave the request hanging
+        _streamingContent.Complete(); // ensure we don't leave the request hanging
 
         // Release the response (and its connection) without blocking Dispose, and observe
         // any fault so an abandoned call cannot surface as UnobservedTaskException.
