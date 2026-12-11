@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf;
 
@@ -21,7 +22,18 @@ public class ValidateInterceptor : IServerInterceptor
         UnaryServerContext context,
         Func<UnaryServerContext, Task<IMessage>> next)
     {
-        var result = _validator.Validate(context.Request);
+        // The token of the call: its deadline and the caller hanging up both end the validation.
+        var cancellationToken = context.Context.CancellationToken;
+        ValidationResult result;
+        try
+        {
+            result = _validator.Validate(context.Request, cancellationToken);
+        }
+        catch (ValidationEvaluationException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Reported as the call being cancelled, which the server tells apart from a failed rule.
+            throw new OperationCanceledException(cancellationToken);
+        }
         if (!result.IsValid)
         {
             throw new ConnectException(

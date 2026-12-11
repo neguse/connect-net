@@ -543,6 +543,8 @@ builder.Services.AddConnectServices(options =>
 ```
 
 Invalid requests automatically return `ConnectCode.InvalidArgument` with violation details.
+Validation runs under the call's cancellation token: it stops when the deadline of the
+call passes or the client disconnects.
 
 ### Manual validation
 
